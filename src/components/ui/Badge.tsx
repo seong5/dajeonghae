@@ -1,0 +1,47 @@
+import { Text, View } from 'react-native';
+
+import type { PlanStatus } from '@/types/database';
+
+type Tone = 'brand' | 'accent' | 'neutral' | 'warning';
+
+interface BadgeProps {
+  label: string;
+  tone?: Tone;
+}
+
+const toneClasses: Record<Tone, { box: string; text: string }> = {
+  brand: { box: 'bg-brand-50', text: 'text-brand-700' },
+  accent: { box: 'bg-accent-100', text: 'text-accent-700' },
+  neutral: { box: 'bg-surface-sunken border border-surface-border', text: 'text-ink-muted' },
+  warning: { box: 'bg-brand-100', text: 'text-brand-800' },
+};
+
+export function Badge({ label, tone = 'neutral' }: BadgeProps) {
+  const classes = toneClasses[tone];
+  return (
+    <View className={`self-start rounded-full px-2.5 py-1 ${classes.box}`}>
+      <Text className={`text-xs font-semibold ${classes.text}`}>{label}</Text>
+    </View>
+  );
+}
+
+/** 투표 상태를 사람이 읽는 말로. */
+export function planStatusBadge(status: PlanStatus): { label: string; tone: Tone } {
+  switch (status) {
+    case 'open':
+      return { label: '투표 중', tone: 'brand' };
+    case 'resolved':
+      return { label: '정해졌어요', tone: 'accent' };
+    case 'tie':
+      return { label: '동점', tone: 'warning' };
+    case 'no_winner':
+      return { label: '못 정했어요', tone: 'neutral' };
+    case 'cancelled':
+      return { label: '취소됨', tone: 'neutral' };
+  }
+}
+
+export function PlanStatusBadge({ status }: { status: PlanStatus }) {
+  const { label, tone } = planStatusBadge(status);
+  return <Badge label={label} tone={tone} />;
+}

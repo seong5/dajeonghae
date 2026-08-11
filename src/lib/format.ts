@@ -1,0 +1,91 @@
+import {
+  differenceInCalendarDays,
+  differenceInMinutes,
+  format,
+  isSameDay,
+  isToday,
+  isTomorrow,
+} from 'date-fns';
+import { ko } from 'date-fns/locale';
+
+// 화면에 보이는 날짜/시간 문구를 한곳에 모아 둡니다. 전부 한국어, 다정한 말투.
+
+export function toDate(value: string | Date): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+/** 8월 11일 (월) */
+export function formatDay(value: string | Date): string {
+  return format(toDate(value), 'M월 d일 (EEE)', { locale: ko });
+}
+
+/** 오후 7:30 */
+export function formatTime(value: string | Date): string {
+  return format(toDate(value), 'a h:mm', { locale: ko });
+}
+
+/** 8월 11일 (월) 오후 7:30 */
+export function formatDateTime(value: string | Date): string {
+  return `${formatDay(value)} ${formatTime(value)}`;
+}
+
+/** 8월 11일 (월) 오후 7:30 ~ 9:30 — 같은 날이면 끝 시각만 짧게 */
+export function formatRange(start: string | Date, end: string | Date): string {
+  const startDate = toDate(start);
+  const endDate = toDate(end);
+
+  if (isSameDay(startDate, endDate)) {
+    return `${formatDay(startDate)} ${formatTime(startDate)} ~ ${formatTime(endDate)}`;
+  }
+  return `${formatDateTime(startDate)} ~ ${formatDateTime(endDate)}`;
+}
+
+/** 오늘 / 내일 / 8월 11일 (월) */
+export function formatDayLabel(value: string | Date): string {
+  const date = toDate(value);
+  if (isToday(date)) return '오늘';
+  if (isTomorrow(date)) return '내일';
+  return formatDay(date);
+}
+
+/** D-3 / D-DAY / 지남 */
+export function formatDDay(value: string | Date): string {
+  const days = differenceInCalendarDays(toDate(value), new Date());
+  if (days === 0) return 'D-DAY';
+  if (days > 0) return `D-${days}`;
+  return `${-days}일 지남`;
+}
+
+/**
+ * 마감까지 남은 시간. 투표 화면 상단에 계속 떠 있는 문구라
+ * 초 단위까지 보여 주지 않고 "3시간 20분 남음" 정도로만 말해 준다.
+ */
+export function formatTimeLeft(closesAt: string | Date): string {
+  const minutes = differenceInMinutes(toDate(closesAt), new Date());
+
+  if (minutes <= 0) return '마감됐어요';
+  if (minutes < 60) return `${minutes}분 남음`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    const restMinutes = minutes % 60;
+    return restMinutes === 0 ? `${hours}시간 남음` : `${hours}시간 ${restMinutes}분 남음`;
+  }
+
+  const days = Math.floor(hours / 24);
+  const restHours = hours % 24;
+  return restHours === 0 ? `${days}일 남음` : `${days}일 ${restHours}시간 남음`;
+}
+
+/** 마감이 30분 이내로 남았는지 — 화면에서 빨갛게 강조할 때 쓴다. */
+export function isClosingSoon(closesAt: string | Date): boolean {
+  const minutes = differenceInMinutes(toDate(closesAt), new Date());
+  return minutes > 0 && minutes <= 30;
+}
+
+/** 1.2km / 350m */
+export function formatDistance(meters: number | null): string | null {
+  if (meters === null || !Number.isFinite(meters)) return null;
+  if (meters < 1000) return `${Math.round(meters)}m`;
+  return `${(meters / 1000).toFixed(1)}km`;
+}

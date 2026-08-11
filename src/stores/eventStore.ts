@@ -1,0 +1,145 @@
+import { endOfMonth, startOfMonth } from 'date-fns';
+import { create } from 'zustand';
+
+import { supabase } from '@/lib/supabase';
+import type { CalendarEvent } from '@/types/database';
+
+// ============================================================
+// 캘린더.
+//
+// 직접 등록한 일정과 투표로 확정된 일정(source='decision')을 함께 보여 줍니다.
+// RLS 가 "내 일정 + 내가 속한 그룹의 일정" 만 내려 주므로 앱에서 따로 거를 필요가 없습니다.
+// ============================================================
+
+export interface CreateEventInput {
+  title: string;
+  startsAt: Date;
+  endsAt: Date;
+  /** null 이면 나만 보는 개인 일정 */
+  groupId?: string | null;
+  memo?: string | null;
+  locationName?: string | null;
+  address?: string | null;
+  allDay?: boolean;
+}
+
+interface EventState {
+  events: CalendarEvent[];
+  loading: boolean;
+  /** 마지막으로 불러온 달 (yyyy-MM) */
+  loadedMonth: string | null;
+
+  fetchMonth: (month: Date) => Promise<void>;
+  createEvent: (input: CreateEventInput) => Promise<CalendarEvent>;
+  deleteEvent: (eventId: string) => Promise<void>;
+  findConflicts: (
+    startsAt: Date,
+    endsAt: Date,
+    excludeEventId?: string,
+  ) => Promise<CalendarEvent[]>;
+  countConflictingMembers: (groupId: string, startsAt: Date, endsAt: Date) => Promise<number>;
+}
+
+export const useEventStore = create<EventState>((set) => ({
+  events: [],
+  loading: false,
+  loadedMonth: null,
+
+  fetchMonth: async (month) => {
+    set({ loading: true });
+    try {
+      const from = startOfMonth(month);
+      const to = endOfMonth(month);
+
+      // 달 경계에 걸친 일정도 보이도록 "겹치는" 조건으로 가져온다.
+      const { data, error } = await supabase
+        .from('events')
+        .select('*')
+        .lt('starts_at', to.toISOString())
+        .gt('ends_at', from.toISOString())
+        .order('starts_at', { ascending: true });
+
+      if (error) throw new Error('일정을 불러오지 못했어요');
+
+      set({
+        events: data ?? [],
+        loadedMonth: `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}`,
+      });
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  createEvent: async (input) => {
+    const { data: auth } = await supabase.auth.getUser();
+    const userId = auth.user?.id;
+    if (!userId) throw new Error('로그인이 필요해요');
+
+    const title = input.title.trim();
+    if (!title) throw new Error('일정 이름을 적어 주세요');
+    if (input.endsAt <= input.startsAt) throw new Error('끝나는 시각이 시작보다 빨라요');
+
+    const { data, error } = await supabase
+      .from('events')
+      .insert({
+        owner_id: userId,
+        group_id: input.groupId ?? null,
+        title,
+        memo: input.memo?.trim() || null,
+        location_name: input.locationName?.trim() || null,
+        address: input.address?.trim() || null,
+        starts_at: input.startsAt.toISOString(),
+        ends_at: input.endsAt.toISOString(),
+        all_day: input.allDay ?? false,
+        source: 'manual',
+      })
+      .select()
+      .single();
+
+    if (error) throw new Error('일정을 만들지 못했어요');
+
+    // 캘린더 화면의 겹침 감지가 "시작 시각순" 을 전제로 하므로 정렬을 유지한다.
+    set((state) => ({
+      events: [...state.events, data].sort(
+        (a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime(),
+      ),
+    }));
+
+    return data;
+  },
+
+  deleteEvent: async (eventId) => {
+    const { error } = await supabase.from('events').delete().eq('id', eventId);
+    if (error) throw new Error('일정을 지우지 못했어요');
+
+    set((state) => ({ events: state.events.filter((event) => event.id !== eventId) }));
+  },
+
+  findConflicts: async (startsAt, endsAt, excludeEventId) => {
+    const { data, error } = await supabase.rpc('find_event_conflicts', {
+      p_starts_at: startsAt.toISOString(),
+      p_ends_at: endsAt.toISOString(),
+      p_exclude_event_id: excludeEventId ?? null,
+    });
+
+    if (error) {
+      console.warn('겹치는 일정을 확인하지 못했어요', error.message);
+      return [];
+    }
+    return data ?? [];
+  },
+
+  countConflictingMembers: async (groupId, startsAt, endsAt) => {
+    const { data, error } = await supabase.rpc('count_conflicting_members', {
+      p_group_id: groupId,
+      p_starts_at: startsAt.toISOString(),
+      p_ends_at: endsAt.toISOString(),
+    });
+
+    if (error) {
+      console.warn('겹치는 멤버 수를 확인하지 못했어요', error.message);
+      return 0;
+    }
+    return data ?? 0;
+  },
+}));

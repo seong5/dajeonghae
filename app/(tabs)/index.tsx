@@ -1,0 +1,117 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { FlatList, RefreshControl, Text, View } from 'react-native';
+
+import { Button, Card, EmptyState, Loading, Screen } from '@/components/ui';
+import { useAuthStore } from '@/stores/authStore';
+import { useGroupStore, type GroupSummary } from '@/stores/groupStore';
+
+export default function MyGroupsScreen() {
+  const router = useRouter();
+  const profile = useAuthStore((state) => state.profile);
+  const groups = useGroupStore((state) => state.groups);
+  const loading = useGroupStore((state) => state.loading);
+  const fetchGroups = useGroupStore((state) => state.fetchGroups);
+
+  const [refreshing, setRefreshing] = useState(false);
+
+  // 그룹을 만들거나 참여한 뒤 돌아오면 다시 읽는다.
+  useFocusEffect(
+    useCallback(() => {
+      void fetchGroups();
+    }, [fetchGroups]),
+  );
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await fetchGroups();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const firstLoad = loading && groups.length === 0;
+
+  return (
+    <Screen edges={['left', 'right']}>
+      <FlatList
+        data={groups}
+        keyExtractor={(group) => group.id}
+        contentContainerClassName="gap-3 pb-28 pt-2"
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F4603C" />
+        }
+        ListHeaderComponent={
+          <Text className="pb-2 text-base text-ink-muted">
+            {profile?.nickname ? `${profile.nickname}님, ` : ''}오늘은 뭐 하실래요?
+          </Text>
+        }
+        ListEmptyComponent={
+          firstLoad ? (
+            <Loading />
+          ) : (
+            <EmptyState
+              emoji="👋"
+              title="아직 그룹이 없어요"
+              description={'친구들과 만날 그룹을 만들거나,\n받은 초대코드로 들어가 보세요.'}
+            />
+          )
+        }
+        renderItem={({ item }) => (
+          <GroupCard
+            group={item}
+            onPress={() => router.push({ pathname: '/group/[id]', params: { id: item.id } })}
+          />
+        )}
+      />
+
+      <View className="absolute bottom-6 left-5 right-5 flex-row gap-2">
+        <Button
+          label="그룹 만들기"
+          className="flex-1"
+          size="lg"
+          onPress={() => router.push('/create-group')}
+          icon={<Ionicons name="add" size={18} color="#FFFFFF" />}
+        />
+        <Button
+          label="참여하기"
+          variant="secondary"
+          size="lg"
+          className="flex-1"
+          onPress={() => router.push('/join')}
+        />
+      </View>
+    </Screen>
+  );
+}
+
+function GroupCard({ group, onPress }: { group: GroupSummary; onPress: () => void }) {
+  return (
+    <Card onPress={onPress}>
+      <View className="flex-row items-center gap-3">
+        <View className="h-11 w-11 items-center justify-center rounded-2xl bg-brand-100">
+          <Text className="text-lg">{group.name.trim().charAt(0) || '🍀'}</Text>
+        </View>
+
+        <View className="flex-1 gap-0.5">
+          <View className="flex-row items-center gap-1.5">
+            <Text className="text-base font-semibold text-ink" numberOfLines={1}>
+              {group.name}
+            </Text>
+            {group.role === 'owner' ? (
+              <Ionicons name="star" size={13} color="#F4603C" />
+            ) : null}
+          </View>
+          <Text className="text-xs text-ink-subtle" numberOfLines={1}>
+            {group.description?.trim() || `초대코드 ${group.invite_code}`}
+          </Text>
+        </View>
+
+        <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
+      </View>
+    </Card>
+  );
+}
