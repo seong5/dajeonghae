@@ -31,12 +31,32 @@ values
    now(), now())
 on conflict (id) do nothing;
 
+-- ① 내가 방장인 그룹에 멤버를 붙인다 → 와이어프레임 15a
 -- 대상 그룹 id 는 본인 그룹으로 바꿔서 쓴다.
 --   select id, name from public.groups;
 insert into public.group_members (group_id, user_id, role)
 values
   ('bfec04cd-8fdd-4e20-abe9-913df6716e46', 'eeeeeeee-0000-4000-8000-000000000101', 'member'),
   ('bfec04cd-8fdd-4e20-abe9-913df6716e46', 'eeeeeeee-0000-4000-8000-000000000102', 'member')
+on conflict (group_id, user_id) do nothing;
+
+-- ② 내가 멤버인 그룹도 하나 필요하다 → 와이어프레임 15b(읽기 전용 변주).
+-- 이게 없으면 멤버 시점 화면을 눈으로 확인할 방법이 없다.
+-- 아래 'ef7dbaef-…' 는 본인 계정 id 로 바꿔서 쓴다.
+--   select id from auth.users;
+insert into public.groups (id, name, description, created_by)
+values (
+  'dddddddd-0000-4000-8000-000000000201',
+  '커플',
+  '지민이 만든 그룹 (시드)',
+  'eeeeeeee-0000-4000-8000-000000000101'
+)
+on conflict (id) do nothing;
+
+insert into public.group_members (group_id, user_id, role)
+values
+  ('dddddddd-0000-4000-8000-000000000201', 'eeeeeeee-0000-4000-8000-000000000101', 'owner'),
+  ('dddddddd-0000-4000-8000-000000000201', 'ef7dbaef-4712-481f-8ce9-f1efc903c428', 'member')
 on conflict (group_id, user_id) do nothing;
 
 
@@ -49,7 +69,9 @@ on conflict (group_id, user_id) do nothing;
 
 
 -- ── 지우기 ──────────────────────────────────────────────────
--- profiles → group_members 는 on delete cascade 로 함께 지워진다.
+-- auth.users → profiles → group_members 가 전부 on delete cascade 이고,
+-- groups.created_by 도 cascade 라 지민이 만든 '커플' 그룹까지 같이 사라진다.
+-- 그래서 이 한 줄이면 시드가 통째로 정리된다.
 -- delete from auth.users
 -- where id in (
 --   'eeeeeeee-0000-4000-8000-000000000101',
