@@ -1,17 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
 
 import {
+  ActionSheet,
   Avatar,
   Badge,
   Button,
   Card,
   EmptyState,
   Loading,
-  PlanStatusBadge,
   Screen,
+  type ActionSheetItem,
 } from '@/components/ui';
 import { useRealtimePlan } from '@/hooks/useRealtimePlan';
 import { formatDateTime, formatTimeLeftSentence, isClosingSoon } from '@/lib/format';
@@ -37,6 +38,8 @@ export default function PlanDetailScreen() {
   const vote = usePlanStore((state) => state.vote);
   const removeOption = usePlanStore((state) => state.removeOption);
   const resolveTie = usePlanStore((state) => state.resolveTie);
+  const cancelPlan = usePlanStore((state) => state.cancelPlan);
+  const fetchPlanDetail = usePlanStore((state) => state.fetchPlanDetail);
 
   const myId = useAuthStore((state) => state.session?.user.id);
   const group = useGroupStore((state) => state.getGroup(groupId));
@@ -46,6 +49,7 @@ export default function PlanDetailScreen() {
   const [, forceTick] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     if (!members) void fetchMembers(groupId).catch(() => undefined);
@@ -110,6 +114,28 @@ export default function PlanDetailScreen() {
     [planId, resolveTie],
   );
 
+  const handleCancelPlan = useCallback(() => {
+    // 메뉴에서 한 번 고른 뒤 여기서 또 묻는다. 되돌릴 수 없는 동작이라
+    // 메뉴 탭 한 번으로 끝나면 오조작이 난다.
+    Alert.alert('이 정하기를 취소할까요?', '투표가 멈추고 되돌릴 수 없어요.', [
+      { text: '아니요', style: 'cancel' },
+      {
+        text: '취소하기',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await cancelPlan(planId, groupId);
+            // cancelPlan 은 그룹의 목록만 다시 읽는다. 지금 보고 있는 화면의
+            // plan.status 는 상세를 다시 읽어야 바뀐다.
+            await fetchPlanDetail(planId);
+          } catch (caught) {
+            Alert.alert('앗', caught instanceof Error ? caught.message : '취소하지 못했어요');
+          }
+        },
+      },
+    ]);
+  }, [planId, groupId, cancelPlan, fetchPlanDetail]);
+
   if (!detail) {
     return (
       <Screen>
@@ -134,18 +160,60 @@ export default function PlanDetailScreen() {
   const pickMode = plan.status === 'tie' && isOwner;
   const others = options.filter((option) => option.id !== plan.confirmed_option_id);
 
+  // 상태에 따라 할 수 있는 보조 동작을 모은다. 비어 있으면 ⋯ 자체를 숨긴다.
+  const menuActions: ActionSheetItem[] = [];
+
+  if (plan.status === 'open' || plan.status === 'tie') {
+    // RLS 「plans: 생성자 또는 방장만 수정」 과 같은 조건.
+    if (plan.created_by === myId || isOwner) {
+      menuActions.push({ label: '정하기 취소', destructive: true, onPress: handleCancelPlan });
+    }
+  }
+
+  if (plan.status === 'resolved' && winner) {
+    menuActions.push({
+      label: '결과 공유하기',
+      onPress: () => {
+        void Share.share({
+          message: buildResultMessage({
+            groupName: group?.name,
+            winner,
+            meetAt: winner.starts_at ?? plan.meet_at,
+            memberCount: members?.length ?? 0,
+            groupId,
+            planId,
+          }),
+        }).catch(() => undefined);
+      },
+    });
+  }
+
+  if (plan.status === 'no_winner' || plan.status === 'cancelled') {
+    menuActions.push({
+      label: '다시 만들기',
+      onPress: () => router.push({ pathname: '/group/[id]/new-plan', params: { id: groupId } }),
+    });
+  }
+
   return (
     <Screen edges={['left', 'right']}>
       <Stack.Screen
         options={{
           title: plan.title,
-          headerRight: isOpen
-            ? undefined
-            : () => (
-                <View className="pr-1">
-                  <PlanStatusBadge status={plan.status} />
-                </View>
-              ),
+          headerRight:
+            menuActions.length === 0
+              ? undefined
+              : () => (
+                  <Pressable
+                    onPress={() => setMenuOpen(true)}
+                    hitSlop={12}
+                    accessibilityRole="button"
+                    accessibilityLabel="더보기"
+                    className="pr-1"
+                  >
+                    <Ionicons name="ellipsis-horizontal" size={20} color="#1F2430" />
+                  </Pressable>
+                ),
         }}
       />
 
@@ -204,17 +272,6 @@ export default function PlanDetailScreen() {
           </View>
         )}
 
-        {plan.status === 'no_winner' ? (
-          <Button
-            label="다시 만들기"
-            variant="secondary"
-            className="mt-2"
-            onPress={() =>
-              router.push({ pathname: '/group/[id]/new-plan', params: { id: groupId } })
-            }
-          />
-        ) : null}
-
         {loading ? <Text className="py-2 text-center text-xs text-ink-subtle">갱신 중…</Text> : null}
       </ScrollView>
 
@@ -248,6 +305,13 @@ export default function PlanDetailScreen() {
           />
         </View>
       ) : null}
+
+      <ActionSheet
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        title={plan.title}
+        items={menuActions}
+      />
     </Screen>
   );
 }
@@ -368,6 +432,49 @@ function describeBanner(
         description: '이 정하기는 취소됐어요.',
       };
   }
+}
+
+/**
+ * 확정 결과를 공유할 문구.
+ *
+ * 와이어프레임 16 은 정사각 이미지 카드지만, 캡처(react-native-view-shot)는
+ * 네이티브 모듈이라 Expo Go 개발 흐름을 깬다. 이미지는 EAS 빌드로 넘어갈 때
+ * 붙이고, 지금은 같은 내용을 텍스트로 보낸다 — 추가 의존성이 없다.
+ *
+ * 링크는 그룹 멤버가 눌렀을 때 바로 그 투표로 가라고 붙인다.
+ * 멤버가 아니면 RLS 에 막히므로 링크보다 본문이 주인공이다.
+ */
+function buildResultMessage({
+  groupName,
+  winner,
+  meetAt,
+  memberCount,
+  groupId,
+  planId,
+}: {
+  groupName?: string;
+  winner: PlanOptionWithStats;
+  meetAt: string | null;
+  memberCount: number;
+  groupId: string;
+  planId: string;
+}): string {
+  const lines: string[] = [];
+
+  lines.push(groupName ? `[${groupName}] 이걸로 정했어요` : '이걸로 정했어요');
+  lines.push('');
+  lines.push(winner.title);
+
+  if (winner.road_address) lines.push(winner.road_address);
+  if (meetAt) lines.push(formatDateTime(meetAt));
+
+  lines.push('');
+  if (memberCount > 0) lines.push(`${memberCount}명이 정했어요 · 다정해`);
+  else lines.push('다정해');
+
+  lines.push(`dajeonghae://group/${groupId}/plan/${planId}`);
+
+  return lines.join('\n');
 }
 
 type OptionVariant = 'vote' | 'readonly' | 'winner';

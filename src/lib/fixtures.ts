@@ -51,6 +51,8 @@ const PLAN = {
   resolved: id('305'),
   noWinner: id('306'),
   cancelled: id('307'),
+  /** 결과 공유 문구를 와이어프레임 16 과 같은 조건(장소 + 날짜 + 4명)으로 보기 위한 것 */
+  resolvedPlace: id('308'),
 } as const;
 
 export interface Fixtures {
@@ -172,10 +174,11 @@ export function buildFixtures(myId: string): Fixtures {
       kind: 'activity',
       created_by: USER.jimin,
     }),
-    // ⑤ resolved — 확정 카드가 맨 위로
+    // ⑤ resolved — 확정 카드가 맨 위로. meet_at 이 있어야 결과 공유 문구에 날짜가 붙는다.
     plan(PLAN.resolved, GROUP.couple, '점심 뭐 먹지', 'resolved', subDays(now, 1), {
       confirmed_option_id: id('405'),
       resolved_at: iso(subDays(now, 1)),
+      meet_at: iso(setHours(startOfDay(addDays(now, 2)), 12)),
       created_by: USER.jimin,
     }),
     // ⑥ no_winner — 후보가 0개라 "후보가 하나도 없이 마감됐어요"
@@ -184,6 +187,14 @@ export function buildFixtures(myId: string): Fixtures {
     }),
     // ⑦ cancelled — 리스트 전체 흐리게
     plan(PLAN.cancelled, GROUP.friday, '지난주 회식', 'cancelled', subDays(now, 3)),
+    // ⑧ resolved (장소 + 만날 시각). 4명짜리 그룹이라 결과 공유 문구가
+    //    와이어프레임 16 의 "4명이 정했어요" 와 같은 조건이 된다.
+    plan(PLAN.resolvedPlace, GROUP.friday, '지난달 모임 장소', 'resolved', subDays(now, 5), {
+      kind: 'place',
+      confirmed_option_id: id('451'),
+      resolved_at: iso(subDays(now, 5)),
+      meet_at: iso(setHours(startOfDay(addDays(now, 2)), 19)),
+    }),
   ];
 
   const plansByGroup: Record<string, DecisionPlan[]> = {};
@@ -274,6 +285,17 @@ export function buildFixtures(myId: string): Fixtures {
           category_name: '음식점 > 양식 > 이탈리안',
         }),
         option(id('406'), PLAN.resolved, '연남 브런치', { likes: 0, dislikes: 1, myVote: null }, me),
+      ],
+    },
+    [PLAN.resolvedPlace]: {
+      plan: plans[7],
+      options: [
+        option(id('451'), PLAN.resolvedPlace, '연남 서서갈비', { likes: 3, dislikes: 0, myVote: 1 }, me, {
+          place_name: '연남 서서갈비',
+          road_address: '마포구 연남로 32',
+          category_name: '음식점 > 한식 > 육류,고기',
+        }),
+        option(id('452'), PLAN.resolvedPlace, '합정 곱창', { likes: 1, dislikes: 1, myVote: null }, junseo),
       ],
     },
     // 후보가 아예 없이 마감된 경우 — 배너 보조문이 "후보가 하나도 없이 마감됐어요"
