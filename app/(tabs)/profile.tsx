@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, Text, View } from 'react-native';
 
 import { Avatar, Button, Card, Field, Screen } from '@/components/ui';
 import { describePushAvailability } from '@/hooks/usePushRegistration';
@@ -10,8 +10,17 @@ import { useEventStore } from '@/stores/eventStore';
 import { useGroupStore } from '@/stores/groupStore';
 import { useNotificationStore } from '@/stores/notificationStore';
 
+/**
+ * 약관·개인정보 처리방침은 앱 안에 본문을 넣지 않고 웹 문서를 연다.
+ * 문구를 고칠 때마다 앱을 다시 배포해야 하는 게 더 나쁘고,
+ * App Store 심사(5.1.1)와 스토어 메타데이터가 같은 URL 을 요구하기 때문이다.
+ * 아직 문서가 없어서 비워 두었고, 비어 있으면 메뉴가 비활성으로 보인다.
+ */
+const POLICY_URL = '';
+
 export default function ProfileScreen() {
   const profile = useAuthStore((state) => state.profile);
+  const email = useAuthStore((state) => state.session?.user.email);
   const myId = useAuthStore((state) => state.session?.user.id);
   const signOut = useAuthStore((state) => state.signOut);
   const updateNickname = useAuthStore((state) => state.updateNickname);
@@ -23,6 +32,27 @@ export default function ProfileScreen() {
   const [fixturesOn, setFixturesOn] = useState(fixtureMode.enabled);
 
   const push = describePushAvailability();
+
+  const handleSave = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await updateNickname(nickname);
+      setEditing(false);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '이름을 바꾸지 못했어요');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmSignOut = () => {
+    // 지금은 이메일+비밀번호 로그인이다. 카카오를 붙이면 이 문구도 같이 고칠 것.
+    Alert.alert('로그아웃할까요?', '다시 로그인하면 그대로 돌아올 수 있어요.', [
+      { text: '취소', style: 'cancel' },
+      { text: '로그아웃', style: 'destructive', onPress: () => void signOut() },
+    ]);
+  };
 
   // 목업을 켜고 끈 뒤엔 이미 떠 있는 화면들도 새로 읽어야 바로 반영된다.
   const toggleFixtures = async () => {
@@ -40,96 +70,77 @@ export default function ProfileScreen() {
     ]).catch(() => undefined);
   };
 
-  const handleSave = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      await updateNickname(nickname);
-      setEditing(false);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '이름을 바꾸지 못했어요');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const confirmSignOut = () => {
-    Alert.alert('로그아웃할까요?', '다시 카카오로 로그인하면 그대로 돌아올 수 있어요.', [
-      { text: '취소', style: 'cancel' },
-      { text: '로그아웃', style: 'destructive', onPress: () => void signOut() },
-    ]);
-  };
-
   return (
     <Screen scroll>
-      <Card>
-        <View className="items-center gap-3 py-2">
-          <Avatar nickname={profile?.nickname} uri={profile?.avatar_url} size="lg" />
+      <Text className="pb-1 text-display font-bold text-ink">나</Text>
 
-          {editing ? (
-            <View className="w-full gap-3">
-              <Field
-                label="이름"
-                value={nickname}
-                onChangeText={setNickname}
-                maxLength={20}
-                autoFocus
-                hint="그룹 멤버들에게 보이는 이름이에요"
-                error={error}
-              />
-              <View className="flex-row gap-2">
-                <Button
-                  label="취소"
-                  variant="ghost"
-                  className="flex-1"
-                  onPress={() => {
-                    setEditing(false);
-                    setNickname(profile?.nickname ?? '');
-                    setError(null);
-                  }}
-                />
-                <Button
-                  label="저장"
-                  className="flex-1"
-                  loading={saving}
-                  onPress={() => void handleSave()}
+      <View className="items-center gap-3.5 py-2">
+        <Avatar nickname={profile?.nickname} uri={profile?.avatar_url} size="lg" />
+
+        {editing ? (
+          <View className="w-full gap-1.5">
+            <View className="flex-row gap-2">
+              <View className="flex-1">
+                <Field
+                  value={nickname}
+                  onChangeText={setNickname}
+                  maxLength={20}
+                  autoFocus
+                  error={error}
                 />
               </View>
+              <Button label="저장" loading={saving} onPress={() => void handleSave()} />
             </View>
-          ) : (
-            <>
-              <Text className="text-xl font-bold text-ink">{profile?.nickname ?? '친구'}</Text>
-              <Button
-                label="이름 바꾸기"
-                variant="ghost"
+
+            <View className="flex-row items-center justify-between">
+              <Pressable
                 onPress={() => {
+                  setEditing(false);
                   setNickname(profile?.nickname ?? '');
-                  setEditing(true);
+                  setError(null);
                 }}
-              />
-            </>
-          )}
-        </View>
-      </Card>
-
-      <Card>
-        <View className="gap-2">
-          <View className="flex-row items-center gap-2">
-            <Ionicons
-              name={push.available ? 'notifications-outline' : 'notifications-off-outline'}
-              size={18}
-              color={push.available ? '#22C3A0' : '#9CA3AF'}
-            />
-            <Text className="text-base font-semibold text-ink">알림</Text>
+                hitSlop={8}
+              >
+                <Text className="text-xs text-ink-muted">취소</Text>
+              </Pressable>
+              <Text className="text-xs text-ink-subtle">{nickname.length} / 20</Text>
+            </View>
           </View>
+        ) : (
+          <>
+            <Pressable
+              onPress={() => {
+                setNickname(profile?.nickname ?? '');
+                setEditing(true);
+              }}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="이름 바꾸기"
+              className="flex-row items-center gap-2"
+            >
+              <Text className="text-xl font-bold text-ink">{profile?.nickname ?? '친구'}</Text>
+              <Ionicons name="create-outline" size={17} color="#9CA3AF" />
+            </Pressable>
 
-          <Text className="text-sm leading-5 text-ink-muted">
-            {push.available
-              ? '새 후보 · 마감 임박 · 최종 확정, 이 세 가지만 알려 드려요. 투표할 때마다 울리지는 않아요.'
-              : push.reason}
-          </Text>
-        </View>
-      </Card>
+            {email ? <Text className="text-[13px] text-ink-subtle">{email}</Text> : null}
+          </>
+        )}
+      </View>
+
+      <NotificationStatus available={push.available} reason={push.reason} />
+
+      <View className="overflow-hidden rounded-2xl border border-surface-border bg-surface">
+        <MenuRow
+          label="알림 설정"
+          onPress={() => void Linking.openSettings()}
+          last={false}
+        />
+        <MenuRow
+          label="약관 및 정책"
+          onPress={POLICY_URL ? () => void Linking.openURL(POLICY_URL) : undefined}
+          last
+        />
+      </View>
 
       {__DEV__ ? (
         <Card>
@@ -153,7 +164,73 @@ export default function ProfileScreen() {
         </Card>
       ) : null}
 
-      <Button label="로그아웃" variant="danger" onPress={confirmSignOut} />
+      <Button label="로그아웃" variant="danger" onPress={confirmSignOut} className="mt-2" />
     </Screen>
+  );
+}
+
+/** 알림을 받을 수 있는 상태인지. 못 받으면 이유를 알려 준다. */
+function NotificationStatus({ available, reason }: { available: boolean; reason?: string }) {
+  if (available) {
+    return (
+      <Card>
+        <View className="flex-row items-center gap-3.5">
+          <View className="h-10 w-10 items-center justify-center rounded-xl bg-accent-100">
+            <Ionicons name="notifications-outline" size={19} color="#12876F" />
+          </View>
+          <View className="flex-1 gap-0.5">
+            <Text className="text-[15px] font-semibold text-ink">알림 받는 중</Text>
+            <Text className="text-[13px] text-ink-muted">
+              마감 임박·확정 소식을 보내 드려요
+            </Text>
+          </View>
+        </View>
+      </Card>
+    );
+  }
+
+  return (
+    <View className="rounded-2xl border border-brand-200 bg-brand-100 p-4">
+      <View className="flex-row items-center gap-3.5">
+        <View className="h-10 w-10 items-center justify-center rounded-xl bg-brand-50">
+          <Ionicons name="notifications-off-outline" size={19} color="#932E19" />
+        </View>
+        <View className="flex-1 gap-0.5">
+          <Text className="text-[15px] font-semibold text-brand-800">알림이 꺼져 있어요</Text>
+          <Text className="text-[13px] leading-5 text-brand-800 opacity-90">
+            {reason ?? '기기 설정에서 켜 주세요'}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function MenuRow({
+  label,
+  onPress,
+  last,
+}: {
+  label: string;
+  onPress?: () => void;
+  last: boolean;
+}) {
+  const disabled = !onPress;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      className={`flex-row items-center gap-2.5 px-4 py-4 ${
+        last ? '' : 'border-b border-surface-border'
+      } ${disabled ? '' : 'active:bg-surface-sunken'}`}
+    >
+      <Text className={`flex-1 text-[15px] ${disabled ? 'text-ink-subtle' : 'text-ink'}`}>
+        {label}
+      </Text>
+      <Ionicons name="chevron-forward" size={17} color="#9CA3AF" />
+    </Pressable>
   );
 }

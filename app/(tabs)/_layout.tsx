@@ -40,6 +40,8 @@ export default function TabsLayout() {
         name="profile"
         options={{
           title: '나',
+          // 화면 안에 큰 "나" 타이틀을 두므로 네비 헤더는 숨긴다 (와이어프레임 11a)
+          headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person-outline" color={color} size={size} />
           ),
