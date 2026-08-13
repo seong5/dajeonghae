@@ -1,0 +1,57 @@
+-- ============================================================
+-- 개발용 최소 시드 — P1(그룹 설정 · 멤버 관리) 확인용
+--
+-- 화면 확인은 대부분 src/lib/fixtures.ts 의 목업이 맡는다.
+-- 여기 있는 건 목업이 못 잡는 것 — 쓰기 경로 · RLS · 조인 shape — 을 보기 위한
+-- 최소한이다. 방장 넘기기 / 내보내기는 대상 멤버가 없으면 렌더링조차 되지 않는다.
+--
+-- Supabase SQL Editor 에서 실행한다 (service_role).
+-- 플랜 · 후보 · 투표는 일부러 넣지 않는다. pg_cron 이 마감 지난 플랜을 자동
+-- 확정해 버려서 상태가 유지되지 않기 때문 — 그건 목업으로 본다.
+-- ============================================================
+
+-- ── 넣기 ────────────────────────────────────────────────────
+-- profiles 는 handle_new_user() 트리거가 자동으로 만든다.
+-- 닉네임은 raw_user_meta_data.nickname 에서 가져간다.
+insert into auth.users (
+  instance_id, id, aud, role, email,
+  email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+  created_at, updated_at
+)
+values
+  ('00000000-0000-0000-0000-000000000000',
+   'eeeeeeee-0000-4000-8000-000000000101',
+   'authenticated', 'authenticated', 'seed-jimin@dajeonghae.test',
+   now(), '{"provider":"email","providers":["email"]}'::jsonb, '{"nickname":"지민"}'::jsonb,
+   now(), now()),
+  ('00000000-0000-0000-0000-000000000000',
+   'eeeeeeee-0000-4000-8000-000000000102',
+   'authenticated', 'authenticated', 'seed-haneul@dajeonghae.test',
+   now(), '{"provider":"email","providers":["email"]}'::jsonb, '{"nickname":"하늘"}'::jsonb,
+   now(), now())
+on conflict (id) do nothing;
+
+-- 대상 그룹 id 는 본인 그룹으로 바꿔서 쓴다.
+--   select id, name from public.groups;
+insert into public.group_members (group_id, user_id, role)
+values
+  ('bfec04cd-8fdd-4e20-abe9-913df6716e46', 'eeeeeeee-0000-4000-8000-000000000101', 'member'),
+  ('bfec04cd-8fdd-4e20-abe9-913df6716e46', 'eeeeeeee-0000-4000-8000-000000000102', 'member')
+on conflict (group_id, user_id) do nothing;
+
+
+-- ── 확인 ────────────────────────────────────────────────────
+-- select p.nickname, m.role
+-- from public.profiles p
+-- join public.group_members m on m.user_id = p.id
+-- where m.group_id = 'bfec04cd-8fdd-4e20-abe9-913df6716e46'
+-- order by m.joined_at;
+
+
+-- ── 지우기 ──────────────────────────────────────────────────
+-- profiles → group_members 는 on delete cascade 로 함께 지워진다.
+-- delete from auth.users
+-- where id in (
+--   'eeeeeeee-0000-4000-8000-000000000101',
+--   'eeeeeeee-0000-4000-8000-000000000102'
+-- );

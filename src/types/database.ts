@@ -558,6 +558,10 @@ export type Database = {
         Args: { p_plan_id: string; p_option_id: string };
         Returns: Database['public']['Tables']['decision_plans']['Row'];
       };
+      transfer_group_ownership: {
+        Args: { p_group_id: string; p_to_user_id: string };
+        Returns: undefined;
+      };
     };
 
     Enums: Record<never, never>;

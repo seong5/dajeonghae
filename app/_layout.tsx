@@ -64,6 +64,8 @@ function RootStack({ signedIn }: { signedIn: boolean }) {
         <Stack.Screen name="join" options={{ title: '초대코드로 참여', presentation: 'modal' }} />
         <Stack.Screen name="notifications" options={{ title: '알림' }} />
         <Stack.Screen name="group/[id]/index" options={{ title: '' }} />
+        {/* 타이틀은 방장/멤버에 따라 화면 안에서 바꾼다 */}
+        <Stack.Screen name="group/[id]/settings" options={{ title: '그룹 정보' }} />
         <Stack.Screen name="group/[id]/new-plan" options={{ title: '무엇을 정할까요?' }} />
         <Stack.Screen name="group/[id]/plan/[planId]/index" options={{ title: '' }} />
         <Stack.Screen name="group/[id]/plan/[planId]/add-option" options={{ title: '후보 올리기' }} />
