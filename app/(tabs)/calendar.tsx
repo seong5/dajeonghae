@@ -5,7 +5,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
-import { Badge, Card, EmptyState, Loading, Screen } from '@/components/ui';
+import { Badge, Button, Loading, Screen } from '@/components/ui';
 import { formatDayLabel, formatRange, toDate } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
 import type { CalendarEvent } from '@/types/database';
@@ -24,21 +24,22 @@ export default function CalendarScreen() {
     }, [fetchMonth, month]),
   );
 
-  const days = useMemo(() => groupByDay(events), [events]);
   const conflicting = useMemo(() => findOverlaps(events), [events]);
+  const days = useMemo(() => groupByDay(events), [events]);
 
   return (
     <Screen edges={['left', 'right']}>
-      <View className="flex-row items-center justify-between pb-3 pt-2">
+      {/* 헤더는 화면 폭을 꽉 채워야 해서 Screen 의 좌우 여백을 상쇄한다. */}
+      <View className="-mx-5 -mt-4 h-14 flex-row items-center border-b border-surface-border bg-surface px-5">
         <Pressable
           onPress={() => setMonth((current) => addMonths(current, -1))}
           hitSlop={12}
           accessibilityLabel="지난 달"
         >
-          <Ionicons name="chevron-back" size={22} color="#6B7280" />
+          <Ionicons name="chevron-back" size={20} color="#6B7280" />
         </Pressable>
 
-        <Text className="text-lg font-bold text-ink">
+        <Text className="flex-1 text-center text-[17px] font-bold text-ink">
           {format(month, 'yyyy년 M월', { locale: ko })}
         </Text>
 
@@ -47,32 +48,43 @@ export default function CalendarScreen() {
           hitSlop={12}
           accessibilityLabel="다음 달"
         >
-          <Ionicons name="chevron-forward" size={22} color="#6B7280" />
+          <Ionicons name="chevron-forward" size={20} color="#6B7280" />
         </Pressable>
       </View>
 
       {loading && events.length === 0 ? (
         <Loading />
       ) : days.length === 0 ? (
-        <EmptyState
-          emoji="🗓️"
-          title="이 달엔 아직 일정이 없어요"
-          description={'투표로 정해진 약속은 자동으로 여기에 들어와요.\n직접 추가할 수도 있어요.'}
-        />
+        <EmptyMonth onAdd={() => router.push('/event/new')} />
       ) : (
-        <ScrollView contentContainerClassName="gap-5 pb-28" showsVerticalScrollIndicator={false}>
-          {days.map(({ day, items }) => (
-            <View key={day.toISOString()} className="gap-2">
-              <Text className="text-sm font-bold text-ink-muted">{formatDayLabel(day)}</Text>
-              {items.map((event) => (
-                <EventCard
-                  key={event.id}
-                  event={event}
-                  conflicting={conflicting.has(event.id)}
-                />
-              ))}
-            </View>
-          ))}
+        <ScrollView contentContainerClassName="gap-5 pb-28 pt-4" showsVerticalScrollIndicator={false}>
+          {days.map(({ day, items }) => {
+            // 겹침은 카드마다 반복해 적지 않고 날짜 묶음 위에 한 번만 알린다.
+            const hasConflict = items.some((event) => conflicting.has(event.id));
+
+            return (
+              <View key={day.toISOString()} className="gap-2.5">
+                <Text className="text-[15px] font-bold text-ink">{formatDayLabel(day)}</Text>
+
+                {hasConflict ? (
+                  <View className="flex-row items-center gap-2 rounded-2xl border border-brand-200 bg-brand-100 px-3.5 py-3">
+                    <Ionicons name="alert-circle-outline" size={17} color="#932E19" />
+                    <Text className="text-[13px] font-semibold text-brand-800">
+                      이 시간에 일정이 겹쳐요
+                    </Text>
+                  </View>
+                ) : null}
+
+                {items.map((event) => (
+                  <EventCard
+                    key={event.id}
+                    event={event}
+                    conflicting={conflicting.has(event.id)}
+                  />
+                ))}
+              </View>
+            );
+          })}
         </ScrollView>
       )}
 
@@ -89,43 +101,61 @@ export default function CalendarScreen() {
   );
 }
 
+function EmptyMonth({ onAdd }: { onAdd: () => void }) {
+  return (
+    <View className="flex-1 items-center justify-center gap-3.5 px-10 pb-20">
+      <Ionicons name="calendar-outline" size={48} color="#FFC7B8" />
+      <Text className="text-lg font-bold text-ink">이 달은 아직 비어 있어요</Text>
+      <Text className="text-center text-sm leading-6 text-ink-muted">
+        그룹에서 정해진 일정이 여기 모여요.{'\n'}직접 일정을 넣을 수도 있어요.
+      </Text>
+      <Button label="일정 추가하기" variant="secondary" onPress={onAdd} className="mt-1" />
+    </View>
+  );
+}
+
 function EventCard({ event, conflicting }: { event: CalendarEvent; conflicting: boolean }) {
   const fromDecision = event.source === 'decision';
 
   return (
-    <Card highlighted={fromDecision}>
-      <View className="gap-1.5">
-        <View className="flex-row items-center gap-1.5">
-          <Text className="flex-1 text-base font-semibold text-ink" numberOfLines={1}>
-            {event.title}
-          </Text>
-          {fromDecision ? <Badge label="투표로 확정" tone="accent" /> : null}
-          {event.group_id === null ? <Badge label="개인" tone="neutral" /> : null}
-        </View>
+    <View
+      className={`flex-row gap-3.5 rounded-2xl border bg-surface p-4 ${
+        conflicting ? 'border-brand-200' : 'border-surface-border'
+      }`}
+    >
+      {/* 왼쪽 색 막대는 "어디서 온 일정인가" 를 나타낸다 (확정 / 개인·직접 등록). */}
+      <View
+        className={`w-[3px] rounded-sm ${fromDecision ? 'bg-accent-500' : 'bg-ink-subtle'}`}
+      />
 
-        <Text className="text-sm text-ink-muted">
+      <View className="flex-1 gap-1">
+        <Text
+          className={`text-[13px] ${
+            conflicting ? 'font-semibold text-brand-800' : 'text-ink-muted'
+          }`}
+        >
           {formatRange(event.starts_at, event.ends_at)}
         </Text>
 
-        {event.location_name ? (
-          <View className="flex-row items-center gap-1">
-            <Ionicons name="location-outline" size={13} color="#9CA3AF" />
-            <Text className="flex-1 text-xs text-ink-subtle" numberOfLines={1}>
-              {event.location_name}
-            </Text>
-          </View>
-        ) : null}
+        <Text className="text-base font-bold text-ink" numberOfLines={2}>
+          {event.title}
+        </Text>
 
-        {conflicting ? (
-          <View className="mt-1 flex-row items-center gap-1">
-            <Ionicons name="alert-circle-outline" size={14} color="#DF4522" />
-            <Text className="text-xs font-semibold text-brand-600">
-              같은 시간에 다른 일정이 있어요
-            </Text>
-          </View>
+        {event.location_name ? (
+          <Text className="text-[13px] text-ink-muted" numberOfLines={1}>
+            {event.location_name}
+          </Text>
         ) : null}
       </View>
-    </Card>
+
+      <View>
+        {fromDecision ? (
+          <Badge label="투표로 확정" tone="accent" />
+        ) : event.group_id === null ? (
+          <Badge label="개인" tone="neutral" />
+        ) : null}
+      </View>
+    </View>
   );
 }
 
