@@ -62,6 +62,7 @@ function RootStack({ signedIn }: { signedIn: boolean }) {
           options={{ title: '새 그룹 만들기', presentation: 'modal' }}
         />
         <Stack.Screen name="join" options={{ title: '초대코드로 참여', presentation: 'modal' }} />
+        <Stack.Screen name="notifications" options={{ title: '알림' }} />
         <Stack.Screen name="group/[id]/index" options={{ title: '' }} />
         <Stack.Screen name="group/[id]/new-plan" options={{ title: '무엇을 정할까요?' }} />
         <Stack.Screen name="group/[id]/plan/[planId]/index" options={{ title: '' }} />

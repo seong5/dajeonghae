@@ -60,21 +60,51 @@ export function formatDDay(value: string | Date): string {
  * 마감까지 남은 시간. 투표 화면 상단에 계속 떠 있는 문구라
  * 초 단위까지 보여 주지 않고 "3시간 20분 남음" 정도로만 말해 준다.
  */
-export function formatTimeLeft(closesAt: string | Date): string {
+function timeLeftAmount(closesAt: string | Date): string | null {
   const minutes = differenceInMinutes(toDate(closesAt), new Date());
 
-  if (minutes <= 0) return '마감됐어요';
-  if (minutes < 60) return `${minutes}분 남음`;
+  if (minutes <= 0) return null;
+  if (minutes < 60) return `${minutes}분`;
 
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
     const restMinutes = minutes % 60;
-    return restMinutes === 0 ? `${hours}시간 남음` : `${hours}시간 ${restMinutes}분 남음`;
+    return restMinutes === 0 ? `${hours}시간` : `${hours}시간 ${restMinutes}분`;
   }
 
   const days = Math.floor(hours / 24);
   const restHours = hours % 24;
-  return restHours === 0 ? `${days}일 남음` : `${days}일 ${restHours}시간 남음`;
+  return restHours === 0 ? `${days}일` : `${days}일 ${restHours}시간`;
+}
+
+/** "3시간 20분 남음" — 목록의 꼬리표처럼 짧게 붙일 때. */
+export function formatTimeLeft(closesAt: string | Date): string {
+  const amount = timeLeftAmount(closesAt);
+  return amount === null ? '마감됐어요' : `${amount} 남음`;
+}
+
+/** "3시간 20분 남았어요" — 문장으로 읽히는 자리(배너 등)에서. */
+export function formatTimeLeftSentence(closesAt: string | Date): string {
+  const amount = timeLeftAmount(closesAt);
+  return amount === null ? '마감됐어요' : `${amount} 남았어요`;
+}
+
+/** 방금 / 32분 전 / 어제 / 3일 전 — 알림함처럼 과거 시각을 짧게 말할 때. */
+export function formatRelativePast(value: string | Date): string {
+  const date = toDate(value);
+  const minutes = differenceInMinutes(new Date(), date);
+
+  if (minutes < 1) return '방금';
+  if (minutes < 60) return `${minutes}분 전`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24 && isToday(date)) return `${hours}시간 전`;
+
+  const days = differenceInCalendarDays(new Date(), date);
+  if (days <= 1) return '어제';
+  if (days < 7) return `${days}일 전`;
+  if (days < 14) return '지난주';
+  return formatDay(date);
 }
 
 /** 마감이 30분 이내로 남았는지 — 화면에서 빨갛게 강조할 때 쓴다. */

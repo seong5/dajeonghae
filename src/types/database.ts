@@ -453,6 +453,8 @@ export type Database = {
           error: string | null;
           created_at: string;
           sent_at: string | null;
+          /** 알림함에서 읽은 시각. NULL 이면 안 읽음. 발송 상태(status)와는 별개. */
+          read_at: string | null;
         };
         Insert: {
           id?: number;
@@ -466,6 +468,7 @@ export type Database = {
           error?: string | null;
           created_at?: string;
           sent_at?: string | null;
+          read_at?: string | null;
         };
         Update: {
           id?: number;
@@ -479,6 +482,7 @@ export type Database = {
           error?: string | null;
           created_at?: string;
           sent_at?: string | null;
+          read_at?: string | null;
         };
         Relationships: [
           {
