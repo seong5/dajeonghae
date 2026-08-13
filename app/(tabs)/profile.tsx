@@ -9,6 +9,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useEventStore } from '@/stores/eventStore';
 import { useGroupStore } from '@/stores/groupStore';
 import { useNotificationStore } from '@/stores/notificationStore';
+import { useOnboardingStore } from '@/stores/onboardingStore';
 
 /**
  * 약관·개인정보 처리방침은 앱 안에 본문을 넣지 않고 웹 문서를 연다.
@@ -30,6 +31,7 @@ export default function ProfileScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fixturesOn, setFixturesOn] = useState(fixtureMode.enabled);
+  const resetOnboarding = useOnboardingStore((state) => state.reset);
 
   const push = describePushAvailability();
 
@@ -159,6 +161,25 @@ export default function ProfileScreen() {
               label={fixturesOn ? '목업 끄기' : '목업 켜기'}
               variant="secondary"
               onPress={() => void toggleFixtures()}
+            />
+
+            {/* 온보딩은 기기당 한 번만 뜬다. 다시 보려면 플래그를 지우고
+                로그아웃까지 해야 한다 — 게이트가 "로그인 전" 에만 열리기 때문. */}
+            <Button
+              label="온보딩 다시 보기"
+              variant="ghost"
+              onPress={() => {
+                Alert.alert('온보딩을 다시 볼까요?', '로그아웃되고 온보딩 첫 장으로 갑니다.', [
+                  { text: '취소', style: 'cancel' },
+                  {
+                    text: '다시 보기',
+                    onPress: async () => {
+                      await resetOnboarding();
+                      await signOut();
+                    },
+                  },
+                ]);
+              }}
             />
           </View>
         </Card>

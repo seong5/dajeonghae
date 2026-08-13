@@ -12,6 +12,7 @@ import { useNotificationRouting } from '@/hooks/useNotificationRouting';
 import { usePushRegistration } from '@/hooks/usePushRegistration';
 import { env } from '@/lib/env';
 import { useAuthStore } from '@/stores/authStore';
+import { useOnboardingStore } from '@/stores/onboardingStore';
 
 /** 모든 화면이 공유하는 헤더 모양 */
 const headerStyle = {
@@ -26,8 +27,12 @@ export default function RootLayout() {
   const status = useAuthStore((state) => state.status);
   const initialize = useAuthStore((state) => state.initialize);
 
+  const onboardingSeen = useOnboardingStore((state) => state.seen);
+  const loadOnboarding = useOnboardingStore((state) => state.load);
+
   // initialize 는 구독 해제 함수를 돌려준다.
   useEffect(() => initialize(), [initialize]);
+  useEffect(() => void loadOnboarding(), [loadOnboarding]);
 
   const signedIn = status === 'signedIn';
   usePushRegistration(signedIn);
@@ -45,13 +50,18 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <StatusBar style="dark" />
-        {status === 'loading' ? <SplashView /> : <RootStack signedIn={signedIn} />}
+        {/* 온보딩 플래그를 읽기 전에 화면을 정하면 로그인 화면이 한 번 스쳤다 사라진다. */}
+        {status === 'loading' || onboardingSeen === null ? (
+          <SplashView />
+        ) : (
+          <RootStack signedIn={signedIn} onboarded={onboardingSeen} />
+        )}
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
 
-function RootStack({ signedIn }: { signedIn: boolean }) {
+function RootStack({ signedIn, onboarded }: { signedIn: boolean; onboarded: boolean }) {
   return (
     <Stack screenOptions={headerStyle}>
       {/* 로그인한 사람만 볼 수 있는 화면들 */}
@@ -75,8 +85,13 @@ function RootStack({ signedIn }: { signedIn: boolean }) {
         />
       </Stack.Protected>
 
+      {/* 처음 온 사람. 로그인한 사람에게는 다시 보여 주지 않는다 */}
+      <Stack.Protected guard={!signedIn && !onboarded}>
+        <Stack.Screen name="(auth)/onboarding" options={{ headerShown: false }} />
+      </Stack.Protected>
+
       {/* 로그인 전 */}
-      <Stack.Protected guard={!signedIn}>
+      <Stack.Protected guard={!signedIn && onboarded}>
         <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
       </Stack.Protected>
     </Stack>
