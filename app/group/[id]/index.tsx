@@ -17,7 +17,6 @@ export default function GroupHomeScreen() {
   const members = useGroupStore((state) => state.membersByGroup[groupId]);
   const fetchMembers = useGroupStore((state) => state.fetchMembers);
   const rotateInviteCode = useGroupStore((state) => state.rotateInviteCode);
-  const leaveGroup = useGroupStore((state) => state.leaveGroup);
 
   const plans = usePlanStore((state) => state.plansByGroup[groupId]);
   const fetchPlans = usePlanStore((state) => state.fetchPlans);
@@ -62,27 +61,26 @@ export default function GroupHomeScreen() {
     ]);
   };
 
-  const handleLeave = () => {
-    Alert.alert('그룹에서 나갈까요?', '다시 들어오려면 초대코드가 필요해요.', [
-      { text: '취소', style: 'cancel' },
-      {
-        text: '나가기',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await leaveGroup(groupId);
-            router.dismissTo('/');
-          } catch (caught) {
-            Alert.alert('앗', caught instanceof Error ? caught.message : '실패했어요');
-          }
-        },
-      },
-    ]);
-  };
-
   return (
-    <Screen edges={['left', 'right']}>
-      <Stack.Screen options={{ title: group?.name ?? '' }} />
+    // 하단 플로팅 버튼이 홈 인디케이터를 침범하지 않게 bottom 을 넣는다.
+    <Screen edges={['left', 'right', 'bottom']}>
+      <Stack.Screen
+        options={{
+          title: group?.name ?? '',
+          // 그룹 나가기·삭제·멤버 관리는 전부 설정 화면으로 옮겼다.
+          headerRight: () => (
+            <Pressable
+              onPress={() =>
+                router.push({ pathname: '/group/[id]/settings', params: { id: groupId } })
+              }
+              hitSlop={12}
+              accessibilityLabel="그룹 설정"
+            >
+              <Ionicons name="settings-outline" size={21} color="#6B7280" />
+            </Pressable>
+          ),
+        }}
+      />
 
       <ScrollView contentContainerClassName="gap-4 pb-28 pt-2" showsVerticalScrollIndicator={false}>
         {group ? (
@@ -119,10 +117,17 @@ export default function GroupHomeScreen() {
             <View className="flex-row flex-wrap gap-3">
               {members.map((member) => (
                 <View key={member.user_id} className="items-center gap-1" style={{ width: 56 }}>
-                  <Avatar
-                    nickname={member.profile?.nickname}
-                    uri={member.profile?.avatar_url}
-                  />
+                  <View>
+                    <Avatar
+                      nickname={member.profile?.nickname}
+                      uri={member.profile?.avatar_url}
+                    />
+                    {member.role === 'owner' ? (
+                      <View className="absolute -right-0.5 -top-0.5 rounded-full bg-surface p-0.5">
+                        <Ionicons name="star" size={11} color="#F4603C" />
+                      </View>
+                    ) : null}
+                  </View>
                   <Text className="text-xs text-ink-muted" numberOfLines={1}>
                     {member.profile?.nickname ?? '친구'}
                   </Text>
@@ -174,7 +179,6 @@ export default function GroupHomeScreen() {
           </View>
         ) : null}
 
-        <Button label="그룹에서 나가기" variant="ghost" onPress={handleLeave} className="mt-4" />
       </ScrollView>
 
       <View className="absolute bottom-6 left-5 right-5">

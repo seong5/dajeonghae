@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { activeFixtures } from '@/lib/fixtures';
 import { supabase } from '@/lib/supabase';
 import type {
   DecisionPlan,
@@ -86,6 +87,14 @@ export const usePlanStore = create<PlanState>((set, get) => ({
   loadingPlanIds: [],
 
   fetchPlans: async (groupId) => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      set((state) => ({
+        plansByGroup: { ...state.plansByGroup, [groupId]: fixtures.plansByGroup[groupId] ?? [] },
+      }));
+      return;
+    }
+
     const { data, error } = await supabase
       .from('decision_plans')
       .select('*')
@@ -139,6 +148,15 @@ export const usePlanStore = create<PlanState>((set, get) => ({
   },
 
   fetchPlanDetail: async (planId) => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      const detail = fixtures.detailByPlan[planId];
+      if (detail) {
+        set((state) => ({ detailByPlan: { ...state.detailByPlan, [planId]: detail } }));
+      }
+      return;
+    }
+
     set((state) => ({
       loadingPlanIds: state.loadingPlanIds.includes(planId)
         ? state.loadingPlanIds
@@ -244,6 +262,23 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     // 같은 버튼을 다시 누르면 취소. DB 의 cast_vote 는 0 을 "취소" 로 받는다.
     const nextVote: VoteValue | null = target.myVote === value ? null : value;
     const previous = detail.options;
+
+    // 목업 모드에서는 화면만 바꾸고 서버로 보내지 않는다.
+    // (목업 후보 id 가 DB 에 없어 실패 → 롤백되면 버튼이 도로 튕겨 보인다)
+    if (activeFixtures()) {
+      set((state) => ({
+        detailByPlan: {
+          ...state.detailByPlan,
+          [planId]: {
+            ...detail,
+            options: detail.options.map((option) =>
+              option.id === optionId ? applyVote(option, nextVote) : option,
+            ),
+          },
+        },
+      }));
+      return;
+    }
 
     set((state) => ({
       detailByPlan: {

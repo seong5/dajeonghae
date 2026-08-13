@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { activeFixtures } from '@/lib/fixtures';
 import { supabase } from '@/lib/supabase';
 import type { Group, GroupRole, Profile } from '@/types/database';
 
@@ -27,6 +28,18 @@ interface GroupState {
   rotateInviteCode: (groupId: string) => Promise<string>;
   leaveGroup: (groupId: string) => Promise<void>;
 
+  /** 방장만. 이름·설명 수정 */
+  updateGroup: (
+    groupId: string,
+    patch: { name?: string; description?: string | null },
+  ) => Promise<void>;
+  /** 방장만. 멤버 내보내기 */
+  kickMember: (groupId: string, userId: string) => Promise<void>;
+  /** 방장만. 승격+강등을 한 트랜잭션으로 (transfer_group_ownership RPC) */
+  transferOwnership: (groupId: string, toUserId: string) => Promise<void>;
+  /** 방장만. 그룹 삭제 */
+  deleteGroup: (groupId: string) => Promise<void>;
+
   getGroup: (groupId: string) => GroupSummary | undefined;
 }
 
@@ -36,6 +49,12 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   membersByGroup: {},
 
   fetchGroups: async () => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      set({ groups: fixtures.groups, membersByGroup: fixtures.membersByGroup, loading: false });
+      return;
+    }
+
     set({ loading: true });
     try {
       const { data: auth } = await supabase.auth.getUser();
@@ -98,6 +117,17 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   },
 
   fetchMembers: async (groupId) => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      set((state) => ({
+        membersByGroup: {
+          ...state.membersByGroup,
+          [groupId]: fixtures.membersByGroup[groupId] ?? [],
+        },
+      }));
+      return;
+    }
+
     const { data, error } = await supabase
       .from('group_members')
       .select('user_id, role, joined_at, profiles(id, nickname, avatar_url)')
@@ -145,6 +175,92 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     if (error) throw new Error('그룹에서 나가지 못했어요');
 
     set((state) => ({ groups: state.groups.filter((group) => group.id !== groupId) }));
+  },
+
+  updateGroup: async (groupId, patch) => {
+    const name = patch.name?.trim();
+    if (name !== undefined && !name) throw new Error('그룹 이름을 적어 주세요');
+    if (name !== undefined && name.length > 30) throw new Error('그룹 이름은 30자까지 쓸 수 있어요');
+
+    const description = patch.description?.trim();
+    if (description && description.length > 200) {
+      throw new Error('설명은 200자까지 쓸 수 있어요');
+    }
+
+    const { data, error } = await supabase
+      .from('groups')
+      .update({
+        ...(name !== undefined ? { name } : {}),
+        ...(patch.description !== undefined ? { description: description || null } : {}),
+      })
+      .eq('id', groupId)
+      .select()
+      .single();
+
+    // RLS 가 막으면 0행이 돌아오고 single() 이 에러를 낸다 — 방장이 아닌 경우다.
+    if (error) throw new Error('그룹 정보를 바꾸지 못했어요. 방장만 바꿀 수 있어요.');
+
+    set((state) => ({
+      groups: state.groups.map((group) =>
+        group.id === groupId ? { ...group, ...data } : group,
+      ),
+    }));
+  },
+
+  kickMember: async (groupId, userId) => {
+    const { error } = await supabase
+      .from('group_members')
+      .delete()
+      .eq('group_id', groupId)
+      .eq('user_id', userId);
+
+    if (error) throw new Error('내보내지 못했어요');
+
+    set((state) => ({
+      membersByGroup: {
+        ...state.membersByGroup,
+        [groupId]: (state.membersByGroup[groupId] ?? []).filter(
+          (member) => member.user_id !== userId,
+        ),
+      },
+    }));
+  },
+
+  transferOwnership: async (groupId, toUserId) => {
+    // 함수가 한국어로 거절 사유를 말해 준다 ('방장만 넘길 수 있어요' 등)
+    const { error } = await supabase.rpc('transfer_group_ownership', {
+      p_group_id: groupId,
+      p_to_user_id: toUserId,
+    });
+
+    if (error) throw new Error(error.message || '방장을 넘기지 못했어요');
+
+    const { data: auth } = await supabase.auth.getUser();
+    const myId = auth.user?.id;
+
+    // 내 역할이 바뀌었으므로 그룹 목록의 role 도 같이 내린다.
+    set((state) => ({
+      groups: state.groups.map((group) =>
+        group.id === groupId ? { ...group, role: 'member' as GroupRole } : group,
+      ),
+      membersByGroup: {
+        ...state.membersByGroup,
+        [groupId]: (state.membersByGroup[groupId] ?? []).map((member) => {
+          if (member.user_id === toUserId) return { ...member, role: 'owner' as GroupRole };
+          if (member.user_id === myId) return { ...member, role: 'member' as GroupRole };
+          return member;
+        }),
+      },
+    }));
+  },
+
+  deleteGroup: async (groupId) => {
+    const { error } = await supabase.from('groups').delete().eq('id', groupId);
+    if (error) throw new Error('그룹을 지우지 못했어요. 방장만 지울 수 있어요.');
+
+    set((state) => ({
+      groups: state.groups.filter((group) => group.id !== groupId),
+    }));
   },
 
   getGroup: (groupId) => get().groups.find((group) => group.id === groupId),

@@ -6,6 +6,7 @@ import { FlatList, RefreshControl, Text, View } from 'react-native';
 import { Button, Card, EmptyState, Loading, Screen } from '@/components/ui';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore, type GroupSummary } from '@/stores/groupStore';
+import { useNotificationStore } from '@/stores/notificationStore';
 
 export default function MyGroupsScreen() {
   const router = useRouter();
@@ -13,14 +14,17 @@ export default function MyGroupsScreen() {
   const groups = useGroupStore((state) => state.groups);
   const loading = useGroupStore((state) => state.loading);
   const fetchGroups = useGroupStore((state) => state.fetchGroups);
+  const fetchNotifications = useNotificationStore((state) => state.fetchNotifications);
 
   const [refreshing, setRefreshing] = useState(false);
 
   // 그룹을 만들거나 참여한 뒤 돌아오면 다시 읽는다.
+  // 헤더의 알림 배지도 이 화면에 올 때 같이 맞춘다.
   useFocusEffect(
     useCallback(() => {
       void fetchGroups();
-    }, [fetchGroups]),
+      void fetchNotifications().catch(() => undefined);
+    }, [fetchGroups, fetchNotifications]),
   );
 
   const handleRefresh = async () => {

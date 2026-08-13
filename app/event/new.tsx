@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { DateTimeField } from '@/components/DateTimeField';
-import { Button, Card, Field, Screen } from '@/components/ui';
+import { Button, Field, Screen } from '@/components/ui';
 import { formatRange } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
 import { useGroupStore } from '@/stores/groupStore';
@@ -68,13 +68,16 @@ export default function NewEventScreen() {
     }
   };
 
+  const hasConflict = conflicts.length > 0;
+
   return (
     <Screen
       scroll
       edges={['left', 'right', 'bottom']}
       footer={
         <Button
-          label="추가하기"
+          // 겹치는데도 등록하는 건 사용자의 선택이다. 버튼이 그걸 인정해 준다.
+          label={hasConflict ? '그래도 등록하기' : '등록하기'}
           size="lg"
           loading={saving}
           disabled={!title.trim() || invalidRange}
@@ -83,7 +86,7 @@ export default function NewEventScreen() {
       }
     >
       <Field
-        label="일정 이름"
+        label="제목"
         value={title}
         onChangeText={setTitle}
         placeholder="예) 지수랑 저녁"
@@ -92,8 +95,8 @@ export default function NewEventScreen() {
         error={error}
       />
 
-      <View className="gap-2">
-        <Text className="text-sm font-semibold text-ink">누구의 일정인가요?</Text>
+      <View className="gap-2.5">
+        <Text className="text-sm font-semibold text-ink">어디에 넣을까요?</Text>
         <View className="flex-row flex-wrap gap-2">
           <GroupChip label="나만 보기" active={groupId === null} onPress={() => setGroupId(null)} />
           {groups.map((group) => (
@@ -107,48 +110,87 @@ export default function NewEventScreen() {
         </View>
       </View>
 
-      <DateTimeField label="시작" value={startsAt} onChange={setStartsAt} />
-      <DateTimeField
-        label="끝"
-        value={endsAt}
-        onChange={setEndsAt}
-        hint={invalidRange ? '끝나는 시각이 시작보다 빨라요' : undefined}
-      />
+      <View className="flex-row gap-2.5">
+        <View className="flex-1">
+          <DateTimeField label="시작" value={startsAt} onChange={setStartsAt} compact />
+        </View>
+        <View className="flex-1">
+          <DateTimeField
+            label="종료"
+            value={endsAt}
+            onChange={setEndsAt}
+            compact
+            hint={invalidRange ? '끝나는 시각이 시작보다 빨라요' : undefined}
+          />
+        </View>
+      </View>
 
-      {conflicts.length > 0 ? (
-        <Card>
-          <View className="gap-2">
-            <View className="flex-row items-center gap-2">
-              <Ionicons name="alert-circle" size={18} color="#DF4522" />
-              <Text className="text-sm font-semibold text-brand-600">
-                이 시간에 이미 {conflicts.length}개 일정이 있어요
-              </Text>
-            </View>
-            {conflicts.slice(0, 3).map((event) => (
-              <Text key={event.id} className="text-xs leading-5 text-ink-subtle">
-                · {event.title} — {formatRange(event.starts_at, event.ends_at)}
-              </Text>
-            ))}
-          </View>
-        </Card>
-      ) : null}
+      {hasConflict ? <ConflictCard conflicts={conflicts} /> : null}
 
       <Field
         label="장소 (선택)"
         value={locationName}
         onChangeText={setLocationName}
-        placeholder="예) 성수역 3번 출구"
+        placeholder="어디서 만나요?"
       />
 
       <Field
         label="메모 (선택)"
         value={memo}
         onChangeText={setMemo}
-        placeholder="기억해 둘 것이 있다면"
+        placeholder="기억할 것이 있다면"
         maxLength={500}
         multiline
+        style={{ height: 88, textAlignVertical: 'top' }}
       />
     </Screen>
+  );
+}
+
+/**
+ * 겹침 경고.
+ * 후보 추가 화면(add-option)의 경고 카드와 같은 모양이어야 한다 (design.md §6.3-d).
+ * 막지 않고 "그래도 등록할 수 있다" 는 걸 분명히 말해 준다.
+ */
+function ConflictCard({ conflicts }: { conflicts: CalendarEvent[] }) {
+  const groups = useGroupStore((state) => state.groups);
+
+  return (
+    <View className="gap-3 rounded-2xl border border-brand-200 bg-brand-100 p-4">
+      <View className="flex-row items-center gap-2">
+        <Ionicons name="alert-circle-outline" size={18} color="#932E19" />
+        <Text className="text-[15px] font-bold text-brand-800">
+          이 시간에 다른 일정이 있어요
+        </Text>
+      </View>
+
+      {conflicts.slice(0, 3).map((event) => {
+        const groupName = groups.find((group) => group.id === event.group_id)?.name;
+        const origin = event.source === 'decision' ? '투표로 확정' : '직접 등록';
+
+        return (
+          <View key={event.id} className="gap-1 rounded-xl bg-brand-50 px-3.5 py-3">
+            <Text className="text-[13px] font-semibold text-brand-700">
+              {formatRange(event.starts_at, event.ends_at)}
+            </Text>
+            <Text className="text-[15px] font-bold text-ink" numberOfLines={1}>
+              {event.title}
+            </Text>
+            <Text className="text-xs text-brand-700">
+              {groupName ? `${groupName} · ${origin}` : origin}
+            </Text>
+          </View>
+        );
+      })}
+
+      {conflicts.length > 3 ? (
+        <Text className="text-xs text-brand-800">외 {conflicts.length - 3}개가 더 있어요</Text>
+      ) : null}
+
+      <Text className="text-[13px] leading-5 text-brand-800">
+        그래도 등록할 수 있어요. 캘린더에 나란히 표시돼요.
+      </Text>
+    </View>
   );
 }
 
@@ -164,13 +206,15 @@ function GroupChip({
   return (
     <Pressable
       onPress={onPress}
-      className={`rounded-xl border px-3 py-2.5 ${
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      className={`h-10 justify-center rounded-full border px-4 ${
         active
-          ? 'border-brand-400 bg-brand-50'
+          ? 'border-brand-500 bg-brand-500'
           : 'border-surface-border bg-surface active:bg-surface-sunken'
       }`}
     >
-      <Text className={`text-sm font-semibold ${active ? 'text-brand-700' : 'text-ink-muted'}`}>
+      <Text className={`text-sm font-semibold ${active ? 'text-white' : 'text-ink-muted'}`}>
         {label}
       </Text>
     </Pressable>

@@ -1,5 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
+import { Pressable, Text, View } from 'react-native';
+
+import { selectUnreadCount, useNotificationStore } from '@/stores/notificationStore';
 
 export default function TabsLayout() {
   return (
@@ -21,6 +24,7 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="people-outline" color={color} size={size} />
           ),
+          headerRight: () => <NotificationBell />,
         }}
       />
       <Tabs.Screen
@@ -36,11 +40,39 @@ export default function TabsLayout() {
         name="profile"
         options={{
           title: '나',
+          // 화면 안에 큰 "나" 타이틀을 두므로 네비 헤더는 숨긴다 (와이어프레임 11a)
+          headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person-outline" color={color} size={size} />
           ),
         }}
       />
     </Tabs>
+  );
+}
+
+/** 알림함 진입점. 안 읽은 게 있으면 개수를 얹는다. */
+function NotificationBell() {
+  const router = useRouter();
+  const unreadCount = useNotificationStore(selectUnreadCount);
+
+  return (
+    <Pressable
+      onPress={() => router.push('/notifications')}
+      hitSlop={12}
+      accessibilityRole="button"
+      accessibilityLabel={unreadCount > 0 ? `알림 ${unreadCount}건` : '알림'}
+      className="mr-4"
+    >
+      <Ionicons name="notifications-outline" size={22} color="#1F2430" />
+
+      {unreadCount > 0 ? (
+        <View className="absolute -right-1.5 -top-1 h-4 min-w-[16px] items-center justify-center rounded-full bg-brand-500 px-1">
+          <Text className="text-[10px] font-bold text-white">
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </Text>
+        </View>
+      ) : null}
+    </Pressable>
   );
 }
