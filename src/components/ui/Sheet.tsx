@@ -115,6 +115,16 @@ export interface ActionSheetItem {
   onPress: () => void;
   /** 되돌릴 수 없는 동작 — 빨간 글자 */
   destructive?: boolean;
+  /**
+   * 있으면 시트를 닫지 않고 확인 화면으로 바꾼다.
+   * 시트에서 시스템 Alert 로 넘어가면 생김새가 튀고 화면이 두 번 바뀐다.
+   */
+  confirm?: {
+    title: string;
+    description?: string;
+    /** 확인 버튼 라벨. 없으면 label 을 쓴다 */
+    confirmLabel?: string;
+  };
 }
 
 interface ActionSheetProps {
@@ -130,8 +140,15 @@ export function ActionSheet({ visible, onClose, title, items }: ActionSheetProps
   // iOS 에서 Modal 이 사라지는 중에 Alert 를 띄우면 삼켜질 수 있기 때문이다.
   const pending = useRef<(() => void) | null>(null);
 
+  // 확인이 필요한 항목을 골랐을 때. 시트는 닫지 않고 내용만 바꾼다.
+  const [confirming, setConfirming] = useState<ActionSheetItem | null>(null);
+
   const handleSelect = useCallback(
     (item: ActionSheetItem) => {
+      if (item.confirm) {
+        setConfirming(item);
+        return;
+      }
       pending.current = item.onPress;
       onClose();
     },
@@ -139,14 +156,63 @@ export function ActionSheet({ visible, onClose, title, items }: ActionSheetProps
   );
 
   useEffect(() => {
-    if (visible || !pending.current) return;
+    if (visible) return;
 
-    // Sheet 의 나가는 애니메이션(180ms)이 끝난 뒤로 미룬다.
+    // 나가는 애니메이션(180ms)이 끝난 뒤로 미룬다.
+    // 확인 화면을 곧바로 비우면 시트가 내려가는 중에 내용이 메뉴로 홱 바뀐다.
     const run = pending.current;
     pending.current = null;
-    const timer = setTimeout(run, DURATION_OUT + 40);
+
+    const timer = setTimeout(() => {
+      setConfirming(null);
+      run?.();
+    }, DURATION_OUT + 40);
+
     return () => clearTimeout(timer);
   }, [visible]);
+
+  if (confirming?.confirm) {
+    const { title: confirmTitle, description, confirmLabel } = confirming.confirm;
+
+    return (
+      <Sheet visible={visible} onClose={onClose}>
+        <View className="gap-1.5 px-5 pb-1 pt-3">
+          <Text className="text-base font-bold text-ink">{confirmTitle}</Text>
+          {description ? (
+            <Text className="text-sm leading-5 text-ink-muted">{description}</Text>
+          ) : null}
+        </View>
+
+        <View className="px-5 pt-2">
+          <Pressable
+            onPress={() => {
+              pending.current = confirming.onPress;
+              onClose();
+            }}
+            accessibilityRole="button"
+            className="h-14 justify-center border-b border-surface-border active:opacity-60"
+          >
+            <Text
+              className={`text-base font-semibold ${
+                confirming.destructive ? 'text-brand-600' : 'text-ink'
+              }`}
+            >
+              {confirmLabel ?? confirming.label}
+            </Text>
+          </Pressable>
+
+          {/* 시트는 그대로 두고 메뉴로만 되돌아간다 */}
+          <Pressable
+            onPress={() => setConfirming(null)}
+            accessibilityRole="button"
+            className="h-14 justify-center active:opacity-60"
+          >
+            <Text className="text-base text-ink-muted">돌아가기</Text>
+          </Pressable>
+        </View>
+      </Sheet>
+    );
+  }
 
   return (
     <Sheet visible={visible} onClose={onClose}>

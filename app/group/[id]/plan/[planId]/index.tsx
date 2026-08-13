@@ -114,26 +114,17 @@ export default function PlanDetailScreen() {
     [planId, resolveTie],
   );
 
-  const handleCancelPlan = useCallback(() => {
-    // 메뉴에서 한 번 고른 뒤 여기서 또 묻는다. 되돌릴 수 없는 동작이라
-    // 메뉴 탭 한 번으로 끝나면 오조작이 난다.
-    Alert.alert('이 정하기를 취소할까요?', '투표가 멈추고 되돌릴 수 없어요.', [
-      { text: '아니요', style: 'cancel' },
-      {
-        text: '취소하기',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await cancelPlan(planId, groupId);
-            // cancelPlan 은 그룹의 목록만 다시 읽는다. 지금 보고 있는 화면의
-            // plan.status 는 상세를 다시 읽어야 바뀐다.
-            await fetchPlanDetail(planId);
-          } catch (caught) {
-            Alert.alert('앗', caught instanceof Error ? caught.message : '취소하지 못했어요');
-          }
-        },
-      },
-    ]);
+  // 되돌릴 수 없는 동작이라 한 번 더 묻는다. 확인은 시트 안에서 끝나므로
+  // (ActionSheetItem.confirm) 여기서는 동작만 한다.
+  const handleCancelPlan = useCallback(async () => {
+    try {
+      await cancelPlan(planId, groupId);
+      // cancelPlan 은 그룹의 목록만 다시 읽는다. 지금 보고 있는 화면의
+      // plan.status 는 상세를 다시 읽어야 바뀐다.
+      await fetchPlanDetail(planId);
+    } catch (caught) {
+      Alert.alert('앗', caught instanceof Error ? caught.message : '취소하지 못했어요');
+    }
   }, [planId, groupId, cancelPlan, fetchPlanDetail]);
 
   if (!detail) {
@@ -166,7 +157,16 @@ export default function PlanDetailScreen() {
   if (plan.status === 'open' || plan.status === 'tie') {
     // RLS 「plans: 생성자 또는 방장만 수정」 과 같은 조건.
     if (plan.created_by === myId || isOwner) {
-      menuActions.push({ label: '정하기 취소', destructive: true, onPress: handleCancelPlan });
+      menuActions.push({
+        label: '정하기 취소',
+        destructive: true,
+        onPress: () => void handleCancelPlan(),
+        confirm: {
+          title: '이 정하기를 취소할까요?',
+          description: '투표가 멈추고 되돌릴 수 없어요.',
+          confirmLabel: '취소하기',
+        },
+      });
     }
   }
 
