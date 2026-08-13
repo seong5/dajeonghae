@@ -241,25 +241,36 @@ function DateTimeOption({ planId, groupId }: { planId: string; groupId: string }
         hint={`${durationMinutes / 60}시간 정도 만나는 걸로 잡아 둘게요`}
       />
 
-      <Card>
-        {conflicts === null ? (
+      {conflicts === null ? (
+        <Card>
           <Text className="text-sm text-ink-subtle">겹치는 일정을 확인하는 중이에요…</Text>
-        ) : conflicts === 0 ? (
+        </Card>
+      ) : conflicts === 0 ? (
+        <Card>
           <View className="flex-row items-center gap-2">
             <Ionicons name="checkmark-circle" size={18} color="#22C3A0" />
             <Text className="text-sm font-semibold text-accent-700">
               이 시간엔 다들 괜찮아 보여요
             </Text>
           </View>
-        ) : (
+        </Card>
+      ) : (
+        // 일정 등록 화면(event/new)의 겹침 카드와 같은 셸을 쓴다 (design.md §6.3-d).
+        // 겹치는 멤버를 아바타 칩으로 보여 주는 건 아직 못 한다 —
+        // count_conflicting_members 가 숫자만 돌려주기 때문. 이름을 쓰려면 RPC 를 고쳐야 한다.
+        <View className="gap-2.5 rounded-2xl border border-brand-200 bg-brand-100 p-4">
           <View className="flex-row items-center gap-2">
-            <Ionicons name="alert-circle" size={18} color="#DF4522" />
-            <Text className="flex-1 text-sm font-semibold text-brand-600">
+            <Ionicons name="alert-circle-outline" size={18} color="#932E19" />
+            <Text className="flex-1 text-[15px] font-bold text-brand-800">
               {conflicts}명이 이 시간에 다른 일정이 있어요
             </Text>
           </View>
-        )}
-      </Card>
+
+          <Text className="text-[13px] leading-5 text-brand-800">
+            그래도 후보로 올릴 수 있어요. 투표로 정하면 돼요.
+          </Text>
+        </View>
+      )}
 
       {error ? <Text className="text-xs text-brand-600">{error}</Text> : null}
     </Screen>
