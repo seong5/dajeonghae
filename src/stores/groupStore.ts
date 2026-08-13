@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { activeFixtures } from '@/lib/fixtures';
 import { supabase } from '@/lib/supabase';
 import type { Group, GroupRole, Profile } from '@/types/database';
 
@@ -36,6 +37,12 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   membersByGroup: {},
 
   fetchGroups: async () => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      set({ groups: fixtures.groups, membersByGroup: fixtures.membersByGroup, loading: false });
+      return;
+    }
+
     set({ loading: true });
     try {
       const { data: auth } = await supabase.auth.getUser();
@@ -98,6 +105,17 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   },
 
   fetchMembers: async (groupId) => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      set((state) => ({
+        membersByGroup: {
+          ...state.membersByGroup,
+          [groupId]: fixtures.membersByGroup[groupId] ?? [],
+        },
+      }));
+      return;
+    }
+
     const { data, error } = await supabase
       .from('group_members')
       .select('user_id, role, joined_at, profiles(id, nickname, avatar_url)')

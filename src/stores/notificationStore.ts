@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { activeFixtures } from '@/lib/fixtures';
 import { supabase } from '@/lib/supabase';
 import type { Json, NotificationKind } from '@/types/database';
 
@@ -50,6 +51,12 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   loading: false,
 
   fetchNotifications: async () => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      set({ items: fixtures.notifications, loading: false });
+      return;
+    }
+
     set({ loading: true });
     try {
       const { data, error } = await supabase
@@ -93,6 +100,15 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       items: state.items.map((item) => (item.id === id ? { ...item, readAt: now } : item)),
     }));
 
+    // 목업 모드에서는 목업 쪽도 같이 고쳐야 화면을 다시 열어도 읽음이 유지된다.
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      fixtures.notifications = fixtures.notifications.map((item) =>
+        item.id === id ? { ...item, readAt: now } : item,
+      );
+      return;
+    }
+
     const { error } = await supabase
       .from('notification_queue')
       .update({ read_at: now })
@@ -112,6 +128,14 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     const now = new Date().toISOString();
     const previous = get().items;
     set({ items: previous.map((item) => (item.readAt ? item : { ...item, readAt: now })) });
+
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      fixtures.notifications = fixtures.notifications.map((item) =>
+        item.readAt ? item : { ...item, readAt: now },
+      );
+      return;
+    }
 
     // RLS 가 본인 행으로 이미 좁히지만, 필터 없는 update 는 보내지 않는다.
     const { error } = await supabase

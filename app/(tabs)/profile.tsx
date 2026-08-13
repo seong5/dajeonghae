@@ -4,10 +4,15 @@ import { Alert, Text, View } from 'react-native';
 
 import { Avatar, Button, Card, Field, Screen } from '@/components/ui';
 import { describePushAvailability } from '@/hooks/usePushRegistration';
+import { disableFixtures, enableFixtures, fixtureMode } from '@/lib/fixtures';
 import { useAuthStore } from '@/stores/authStore';
+import { useEventStore } from '@/stores/eventStore';
+import { useGroupStore } from '@/stores/groupStore';
+import { useNotificationStore } from '@/stores/notificationStore';
 
 export default function ProfileScreen() {
   const profile = useAuthStore((state) => state.profile);
+  const myId = useAuthStore((state) => state.session?.user.id);
   const signOut = useAuthStore((state) => state.signOut);
   const updateNickname = useAuthStore((state) => state.updateNickname);
 
@@ -15,8 +20,25 @@ export default function ProfileScreen() {
   const [nickname, setNickname] = useState(profile?.nickname ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fixturesOn, setFixturesOn] = useState(fixtureMode.enabled);
 
   const push = describePushAvailability();
+
+  // 목업을 켜고 끈 뒤엔 이미 떠 있는 화면들도 새로 읽어야 바로 반영된다.
+  const toggleFixtures = async () => {
+    if (fixtureMode.enabled) {
+      disableFixtures();
+    } else if (myId) {
+      enableFixtures(myId);
+    }
+    setFixturesOn(fixtureMode.enabled);
+
+    await Promise.all([
+      useGroupStore.getState().fetchGroups(),
+      useEventStore.getState().fetchMonth(new Date()),
+      useNotificationStore.getState().fetchNotifications(),
+    ]).catch(() => undefined);
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -108,6 +130,28 @@ export default function ProfileScreen() {
           </Text>
         </View>
       </Card>
+
+      {__DEV__ ? (
+        <Card>
+          <View className="gap-2">
+            <View className="flex-row items-center gap-2">
+              <Ionicons name="flask-outline" size={18} color="#9CA3AF" />
+              <Text className="text-base font-semibold text-ink">개발용 목업 데이터</Text>
+            </View>
+
+            <Text className="text-sm leading-5 text-ink-muted">
+              투표 7상태 · 캘린더 겹침 · 알림함을 실제 데이터 없이 볼 수 있어요.
+              {'\n'}읽기만 목업이라 저장은 되지 않아요.
+            </Text>
+
+            <Button
+              label={fixturesOn ? '목업 끄기' : '목업 켜기'}
+              variant="secondary"
+              onPress={() => void toggleFixtures()}
+            />
+          </View>
+        </Card>
+      ) : null}
 
       <Button label="로그아웃" variant="danger" onPress={confirmSignOut} />
     </Screen>

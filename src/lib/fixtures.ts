@@ -1,0 +1,430 @@
+import {
+  addDays,
+  addHours,
+  addMinutes,
+  setHours,
+  startOfDay,
+  subDays,
+  subHours,
+  subMinutes,
+} from 'date-fns';
+
+import type { GroupSummary, MemberWithProfile } from '@/stores/groupStore';
+import type { NotificationItem } from '@/stores/notificationStore';
+import type { PlanDetail, PlanOptionWithStats } from '@/stores/planStore';
+import type { CalendarEvent, DecisionPlan, PlanKind, PlanStatus } from '@/types/database';
+
+// ============================================================
+// 개발용 목업 데이터.
+//
+// 왜 DB 시드가 아니라 목업인가:
+//   pg_cron 잡이 마감 지난 플랜을 자동 확정하기 때문에, SQL 로 "20분 뒤 마감" 을
+//   심어 두면 20분 뒤에 사라진다. 여기서는 시각을 호출 시점 기준으로 계산하므로
+//   언제 열어도 "곧 마감돼요!" 배너가 그대로 재현된다.
+//
+// 타입은 전부 실제 스키마/스토어에서 가져다 쓴다. 마이그레이션이나 스토어를 고치면
+// 이 파일이 tsc 에서 깨지는 것이 정상이고, 그게 이 파일을 목업으로 두는 이유다.
+//
+// 사람·그룹 이름은 design.md §5 의 목업 규칙을 따른다.
+// ============================================================
+
+/** 눈으로 봐도 가짜인 걸 알 수 있게 앞자리를 f 로 채운 uuid. */
+const id = (n: string) => `ffffffff-0000-4000-8000-${n.padStart(12, '0')}`;
+
+const USER = {
+  jimin: id('101'),
+  haneul: id('102'),
+  junseo: id('103'),
+} as const;
+
+const GROUP = {
+  friday: id('201'), // 금요일 모임 — 내가 방장
+  couple: id('202'), // 커플 — 나는 멤버
+  club: id('203'), // 동아리 뒤풀이 — 내가 방장
+} as const;
+
+const PLAN = {
+  open: id('301'),
+  closingSoon: id('302'),
+  tieOwner: id('303'),
+  tieMember: id('304'),
+  resolved: id('305'),
+  noWinner: id('306'),
+  cancelled: id('307'),
+} as const;
+
+export interface Fixtures {
+  groups: GroupSummary[];
+  membersByGroup: Record<string, MemberWithProfile[]>;
+  plansByGroup: Record<string, DecisionPlan[]>;
+  detailByPlan: Record<string, PlanDetail>;
+  events: CalendarEvent[];
+  notifications: NotificationItem[];
+}
+
+/**
+ * 목업 한 벌을 만든다.
+ *
+ * @param myId 실제 로그인한 사용자의 id. 화면들이 `created_by === myId`,
+ *             `role === 'owner'` 로 권한을 판단하므로 진짜 세션 id 를 넣어야
+ *             삭제 아이콘·방장 UI 가 제대로 나온다.
+ */
+export function buildFixtures(myId: string): Fixtures {
+  const now = new Date();
+  const iso = (date: Date) => date.toISOString();
+
+  // ── 프로필 ────────────────────────────────────────────────
+  const me = { id: myId, nickname: '세오', avatar_url: null };
+  const jimin = { id: USER.jimin, nickname: '지민', avatar_url: null };
+  const haneul = { id: USER.haneul, nickname: '하늘', avatar_url: null };
+  const junseo = { id: USER.junseo, nickname: '준서', avatar_url: null };
+
+  const member = (
+    profile: typeof me,
+    role: MemberWithProfile['role'],
+    daysAgo: number,
+  ): MemberWithProfile => ({
+    user_id: profile.id,
+    role,
+    joined_at: iso(subDays(now, daysAgo)),
+    profile,
+  });
+
+  // ── 그룹 ──────────────────────────────────────────────────
+  const group = (
+    groupId: string,
+    name: string,
+    description: string | null,
+    inviteCode: string,
+    role: GroupSummary['role'],
+  ): GroupSummary => ({
+    id: groupId,
+    name,
+    description,
+    invite_code: inviteCode,
+    plan: 'free',
+    created_by: role === 'owner' ? myId : USER.jimin,
+    created_at: iso(subDays(now, 30)),
+    updated_at: iso(subDays(now, 2)),
+    role,
+  });
+
+  const groups: GroupSummary[] = [
+    group(GROUP.friday, '금요일 모임', '퇴근하고 뭐라도 하자', 'K7M2QP', 'owner'),
+    group(GROUP.couple, '커플', null, 'H4NDU2', 'member'),
+    group(GROUP.club, '동아리 뒤풀이', '한 달에 한 번은 봅시다', 'RQ83VT', 'owner'),
+  ];
+
+  const membersByGroup: Record<string, MemberWithProfile[]> = {
+    // 15a(방장) 확인용 — 넘길 대상과 내보낼 대상이 모두 있어야 화면이 산다.
+    [GROUP.friday]: [
+      member(me, 'owner', 30),
+      member(jimin, 'member', 28),
+      member(haneul, 'member', 21),
+      member(junseo, 'member', 5),
+    ],
+    // 15b(멤버) 확인용 — 내가 방장이 아닌 그룹.
+    [GROUP.couple]: [member(jimin, 'owner', 60), member(me, 'member', 60)],
+    [GROUP.club]: [member(me, 'owner', 90), member(haneul, 'member', 88)],
+  };
+
+  // ── 정하기(플랜) ──────────────────────────────────────────
+  const plan = (
+    planId: string,
+    groupId: string,
+    title: string,
+    status: PlanStatus,
+    closesAt: Date,
+    extra: Partial<DecisionPlan> = {},
+  ): DecisionPlan => ({
+    id: planId,
+    group_id: groupId,
+    title,
+    kind: 'menu' as PlanKind,
+    resolution_rule: 'plurality',
+    status,
+    closes_at: iso(closesAt),
+    meet_at: null,
+    duration_minutes: 120,
+    confirmed_option_id: null,
+    resolved_at: null,
+    created_by: myId,
+    created_at: iso(subDays(now, 1)),
+    updated_at: iso(subDays(now, 1)),
+    ...extra,
+  });
+
+  const plans: DecisionPlan[] = [
+    // ① open 기본 — 배너 "2시간 12분 남았어요"
+    plan(PLAN.open, GROUP.friday, '저녁 뭐 먹지', 'open', addMinutes(now, 132), {
+      kind: 'menu',
+    }),
+    // ② open 마감 임박 — isClosingSoon() 기준이 30분이라 28분으로 둔다
+    plan(PLAN.closingSoon, GROUP.friday, '어디서 볼까', 'open', addMinutes(now, 28), {
+      kind: 'place',
+    }),
+    // ③ tie · 내가 방장 → 라디오 선택 UI + 하단 "이걸로 정할게요"
+    plan(PLAN.tieOwner, GROUP.club, '금요일 어디로', 'tie', subMinutes(now, 40), {
+      kind: 'place',
+    }),
+    // ④ tie · 나는 멤버 → "방장님이 고르는 중이에요"
+    plan(PLAN.tieMember, GROUP.couple, '주말에 뭐 할까', 'tie', subMinutes(now, 90), {
+      kind: 'activity',
+      created_by: USER.jimin,
+    }),
+    // ⑤ resolved — 확정 카드가 맨 위로
+    plan(PLAN.resolved, GROUP.couple, '점심 뭐 먹지', 'resolved', subDays(now, 1), {
+      confirmed_option_id: id('405'),
+      resolved_at: iso(subDays(now, 1)),
+      created_by: USER.jimin,
+    }),
+    // ⑥ no_winner — 후보가 0개라 "후보가 하나도 없이 마감됐어요"
+    plan(PLAN.noWinner, GROUP.club, '7월 번개', 'no_winner', subDays(now, 7), {
+      resolved_at: iso(subDays(now, 7)),
+    }),
+    // ⑦ cancelled — 리스트 전체 흐리게
+    plan(PLAN.cancelled, GROUP.friday, '지난주 회식', 'cancelled', subDays(now, 3)),
+  ];
+
+  const plansByGroup: Record<string, DecisionPlan[]> = {};
+  for (const item of plans) {
+    (plansByGroup[item.group_id] ??= []).push(item);
+  }
+
+  // ── 후보 ──────────────────────────────────────────────────
+  const option = (
+    optionId: string,
+    planId: string,
+    title: string,
+    stats: { likes: number; dislikes: number; myVote: PlanOptionWithStats['myVote'] },
+    creator: typeof me,
+    place?: { place_name: string; road_address: string; category_name: string },
+  ): PlanOptionWithStats => ({
+    id: optionId,
+    plan_id: planId,
+    title,
+    memo: null,
+    kakao_place_id: place ? optionId : null,
+    place_name: place?.place_name ?? null,
+    address: null,
+    road_address: place?.road_address ?? null,
+    category_name: place?.category_name ?? null,
+    place_url: null,
+    phone: null,
+    lat: null,
+    lng: null,
+    starts_at: null,
+    ends_at: null,
+    created_by: creator.id,
+    created_at: iso(subDays(now, 1)),
+    likes: stats.likes,
+    dislikes: stats.dislikes,
+    score: stats.likes - stats.dislikes,
+    creator: { nickname: creator.nickname, avatar_url: creator.avatar_url },
+    myVote: stats.myVote,
+  });
+
+  const detailByPlan: Record<string, PlanDetail> = {
+    [PLAN.open]: {
+      plan: plans[0],
+      options: [
+        // 내가 올린 후보 — 삭제 아이콘이 보여야 한다(RLS 상 등록자만 삭제 가능)
+        option(id('401'), PLAN.open, '연남 서서갈비', { likes: 3, dislikes: 0, myVote: 1 }, me, {
+          place_name: '연남 서서갈비',
+          road_address: '마포구 연남로 32',
+          category_name: '음식점 > 한식 > 육류,고기',
+        }),
+        option(id('402'), PLAN.open, '연남 소곱창', { likes: 2, dislikes: 1, myVote: null }, jimin, {
+          place_name: '연남 소곱창',
+          road_address: '마포구 성미산로 161',
+          category_name: '음식점 > 한식 > 곱창',
+        }),
+        option(id('403'), PLAN.open, '망원 파스타', { likes: 1, dislikes: 2, myVote: -1 }, haneul),
+      ],
+    },
+    [PLAN.closingSoon]: {
+      plan: plans[1],
+      options: [
+        option(id('411'), PLAN.closingSoon, '홍대입구역 3번 출구', { likes: 2, dislikes: 0, myVote: null }, jimin),
+        option(id('412'), PLAN.closingSoon, '합정역 5번 출구', { likes: 1, dislikes: 0, myVote: null }, me),
+      ],
+    },
+    // 동점 — 점수가 같은 후보가 둘. 방장인 내가 골라야 한다.
+    [PLAN.tieOwner]: {
+      plan: plans[2],
+      options: [
+        option(id('421'), PLAN.tieOwner, '신촌', { likes: 2, dislikes: 0, myVote: 1 }, me),
+        option(id('422'), PLAN.tieOwner, '연남동', { likes: 2, dislikes: 0, myVote: null }, haneul),
+        option(id('423'), PLAN.tieOwner, '홍대', { likes: 1, dislikes: 1, myVote: null }, haneul),
+      ],
+    },
+    [PLAN.tieMember]: {
+      plan: plans[3],
+      options: [
+        option(id('431'), PLAN.tieMember, '한강 산책', { likes: 1, dislikes: 0, myVote: 1 }, me),
+        option(id('432'), PLAN.tieMember, '영화 보기', { likes: 1, dislikes: 0, myVote: null }, jimin),
+      ],
+    },
+    [PLAN.resolved]: {
+      plan: plans[4],
+      options: [
+        option(id('405'), PLAN.resolved, '망원 파스타', { likes: 2, dislikes: 0, myVote: 1 }, jimin, {
+          place_name: '망원 파스타',
+          road_address: '마포구 월드컵로 13길 3',
+          category_name: '음식점 > 양식 > 이탈리안',
+        }),
+        option(id('406'), PLAN.resolved, '연남 브런치', { likes: 0, dislikes: 1, myVote: null }, me),
+      ],
+    },
+    // 후보가 아예 없이 마감된 경우 — 배너 보조문이 "후보가 하나도 없이 마감됐어요"
+    [PLAN.noWinner]: { plan: plans[5], options: [] },
+    [PLAN.cancelled]: {
+      plan: plans[6],
+      options: [
+        option(id('441'), PLAN.cancelled, '을지로 노가리', { likes: 1, dislikes: 0, myVote: null }, junseo),
+      ],
+    },
+  };
+
+  // ── 캘린더 일정 ───────────────────────────────────────────
+  // 겹침 배너를 보려면 같은 날 겹치는 일정이 둘 있어야 한다(모레 14–16 / 15–17).
+  const at = (days: number, hour: number) => setHours(startOfDay(addDays(now, days)), hour);
+
+  const event = (
+    eventId: string,
+    title: string,
+    startsAt: Date,
+    hours: number,
+    source: CalendarEvent['source'],
+    groupId: string | null,
+    locationName: string | null = null,
+  ): CalendarEvent => ({
+    id: eventId,
+    group_id: groupId,
+    owner_id: myId,
+    title,
+    memo: null,
+    location_name: locationName,
+    address: null,
+    lat: null,
+    lng: null,
+    starts_at: iso(startsAt),
+    ends_at: iso(addHours(startsAt, hours)),
+    all_day: false,
+    source,
+    plan_id: source === 'decision' ? PLAN.resolved : null,
+    created_at: iso(subDays(now, 2)),
+    updated_at: iso(subDays(now, 2)),
+  });
+
+  // 캘린더 화면의 겹침 감지가 "시작 시각순" 을 전제로 하므로 정렬해서 넣는다.
+  const events: CalendarEvent[] = [
+    event(id('501'), '연남 서서갈비', at(1, 19), 2, 'decision', GROUP.friday, '마포구 연남로 32'),
+    event(id('502'), '동아리 뒤풀이 답사', at(2, 14), 2, 'decision', GROUP.club, '신촌'),
+    event(id('503'), '치과', at(2, 15), 2, 'manual', null),
+    event(id('504'), '본가 방문', at(9, 11), 2, 'manual', null),
+  ];
+
+  // ── 알림함 ────────────────────────────────────────────────
+  // title/body 와 data.outcome 은 resolution.sql 의 실제 적재 형태를 그대로 옮긴 것.
+  // outcome 을 대충 채우면 알림함 아이콘·색이 실제와 달라진다.
+  const notifications: NotificationItem[] = [
+    {
+      id: 5,
+      kind: 'new_option',
+      outcome: null,
+      title: '저녁 뭐 먹지',
+      body: '지민님이 "연남 소곱창"을(를) 후보로 올렸어요',
+      planId: PLAN.open,
+      groupId: GROUP.friday,
+      groupName: '금요일 모임',
+      createdAt: iso(subMinutes(now, 2)),
+      readAt: null,
+    },
+    {
+      id: 4,
+      kind: 'closing_soon',
+      outcome: null,
+      title: '곧 마감돼요 ⏰',
+      body: '"어디서 볼까" 투표가 곧 마감돼요. 아직 안 골랐다면 지금!',
+      planId: PLAN.closingSoon,
+      groupId: GROUP.friday,
+      groupName: '금요일 모임',
+      createdAt: iso(subMinutes(now, 32)),
+      readAt: null,
+    },
+    {
+      id: 3,
+      kind: 'resolved',
+      outcome: 'resolved',
+      title: '다 정해졌어요 🎉',
+      body: '"점심 뭐 먹지" → 망원 파스타 로 정해졌어요!',
+      planId: PLAN.resolved,
+      groupId: GROUP.couple,
+      groupName: '커플',
+      createdAt: iso(subDays(now, 1)),
+      readAt: iso(subHours(now, 20)),
+    },
+    {
+      id: 2,
+      kind: 'tie',
+      outcome: 'tie',
+      title: '동점이에요 ⚖️',
+      body: '"금요일 어디로" 에서 2개 후보가 동점이에요. 방장님이 골라주세요!',
+      planId: PLAN.tieOwner,
+      groupId: GROUP.club,
+      groupName: '동아리 뒤풀이',
+      createdAt: iso(subDays(now, 2)),
+      readAt: iso(subDays(now, 2)),
+    },
+    {
+      id: 1,
+      kind: 'resolved',
+      outcome: 'no_winner',
+      title: '아직 못 정했어요 🤔',
+      body: '"7월 번개" 투표가 마감됐는데 고를 후보가 없었어요.',
+      planId: PLAN.noWinner,
+      groupId: GROUP.club,
+      groupName: '동아리 뒤풀이',
+      createdAt: iso(subDays(now, 7)),
+      readAt: iso(subDays(now, 7)),
+    },
+  ];
+
+  return { groups, membersByGroup, plansByGroup, detailByPlan, events, notifications };
+}
+
+// ============================================================
+// 목업 모드 스위치.
+//
+// 화면들이 useFocusEffect 로 매번 재조회하기 때문에, 상태만 주입해 두면
+// 화면을 옮기는 순간 서버 응답(=빈 배열)으로 덮어써진다. 그래서 각 스토어의
+// 조회 함수 첫 줄에서 이 값을 보고 "서버를 읽지 않고 목업을 세팅" 하도록 한다.
+//
+// 조회 경로만 막는다. 쓰기(투표·후보 등록·그룹 수정)는 그대로 서버로 나가고,
+// 목업 id 는 DB 에 없으므로 실패한다 — 목업 모드는 레이아웃 확인용이지
+// 동작 확인용이 아니다. 동작은 실데이터로 봐야 한다.
+// ============================================================
+
+interface FixtureMode {
+  enabled: boolean;
+  data: Fixtures | null;
+}
+
+export const fixtureMode: FixtureMode = { enabled: false, data: null };
+
+export function enableFixtures(myId: string): void {
+  if (!__DEV__) return;
+  fixtureMode.data = buildFixtures(myId);
+  fixtureMode.enabled = true;
+}
+
+export function disableFixtures(): void {
+  fixtureMode.enabled = false;
+  fixtureMode.data = null;
+}
+
+/** 조회 함수에서 쓰는 가드. 목업 모드가 아니면 null 을 준다. */
+export function activeFixtures(): Fixtures | null {
+  return __DEV__ && fixtureMode.enabled ? fixtureMode.data : null;
+}

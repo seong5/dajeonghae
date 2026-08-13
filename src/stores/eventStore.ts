@@ -1,6 +1,7 @@
 import { endOfMonth, startOfMonth } from 'date-fns';
 import { create } from 'zustand';
 
+import { activeFixtures } from '@/lib/fixtures';
 import { supabase } from '@/lib/supabase';
 import type { CalendarEvent } from '@/types/database';
 
@@ -46,6 +47,21 @@ export const useEventStore = create<EventState>((set) => ({
   loadedMonth: null,
 
   fetchMonth: async (month) => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      // 목업 일정은 "오늘 기준" 으로 만들어져 있어 이번 달에만 나온다.
+      const from = startOfMonth(month);
+      const to = endOfMonth(month);
+      set({
+        events: fixtures.events.filter(
+          (event) => new Date(event.starts_at) < to && new Date(event.ends_at) > from,
+        ),
+        loadedMonth: `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}`,
+        loading: false,
+      });
+      return;
+    }
+
     set({ loading: true });
     try {
       const from = startOfMonth(month);
