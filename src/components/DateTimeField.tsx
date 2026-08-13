@@ -4,8 +4,9 @@ import DateTimePicker, {
   type DateTimePickerEvent,
 } from '@react-native-community/datetimepicker';
 import { useState } from 'react';
-import { Modal, Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 
+import { Sheet } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
 
 interface DateTimeFieldProps {
@@ -95,40 +96,28 @@ export function DateTimeField({
       {hint ? <Text className="text-xs text-ink-subtle">{hint}</Text> : null}
 
       {Platform.OS === 'ios' ? (
-        <Modal
-          visible={open}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setOpen(false)}
-        >
-          {/* 바깥을 눌러도 닫힌다 */}
-          <Pressable className="flex-1 justify-end bg-black/30" onPress={() => setOpen(false)}>
-            {/* 시트 안쪽 터치가 바깥으로 새지 않게 빈 onPress 로 막는다 */}
-            <Pressable
-              onPress={() => undefined}
-              className="rounded-t-3xl border-t border-surface-border bg-surface px-5 pb-8 pt-4"
-            >
-              <View className="flex-row items-center justify-between pb-2">
-                <Text className="text-base font-bold text-ink">{label}</Text>
-                <Pressable onPress={() => setOpen(false)} hitSlop={12}>
-                  <Text className="text-sm font-semibold text-brand-600">완료</Text>
-                </Pressable>
-              </View>
+        <Sheet visible={open} onClose={() => setOpen(false)}>
+          <View className="px-5 pb-4 pt-2">
+            <View className="flex-row items-center justify-between pb-2">
+              <Text className="text-base font-bold text-ink">{label}</Text>
+              <Pressable onPress={() => setOpen(false)} hitSlop={12}>
+                <Text className="text-sm font-semibold text-brand-600">완료</Text>
+              </Pressable>
+            </View>
 
-              <DateTimePicker
-                value={value}
-                mode="datetime"
-                // inline 은 iOS 14+ 전용이고 미지원이면 spinner 로 폴백된다.
-                display="inline"
-                locale="ko-KR"
-                minimumDate={minimumDate}
-                onChange={(_event, picked) => {
-                  if (picked) onChange(picked);
-                }}
-              />
-            </Pressable>
-          </Pressable>
-        </Modal>
+            <DateTimePicker
+              value={value}
+              mode="datetime"
+              // inline 은 iOS 14+ 전용이고 미지원이면 spinner 로 폴백된다.
+              display="inline"
+              locale="ko-KR"
+              minimumDate={minimumDate}
+              onChange={(_event, picked) => {
+                if (picked) onChange(picked);
+              }}
+            />
+          </View>
+        </Sheet>
       ) : null}
     </View>
   );

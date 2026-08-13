@@ -5,3 +5,4 @@ export { Card } from './Card';
 export { EmptyState, Loading } from './EmptyState';
 export { Field } from './Field';
 export { Screen } from './Screen';
+export { ActionSheet, Sheet, type ActionSheetItem } from './Sheet';
