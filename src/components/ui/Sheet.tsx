@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // ============================================================
 // 아래에서 올라오는 시트.
@@ -15,6 +15,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const DURATION_IN = 220;
 const DURATION_OUT = 180;
 
+/**
+ * 안전영역이 0인 기기(홈 인디케이터·제스처 바 없음)에서도 바닥에 붙지 않게.
+ * SafeAreaView 는 "최소 N" 을 표현할 수 없어서 inset 을 직접 읽어 max 를 건다.
+ */
+const MIN_BOTTOM = 16;
+
 interface SheetProps {
   visible: boolean;
   onClose: () => void;
@@ -22,6 +28,8 @@ interface SheetProps {
 }
 
 export function Sheet({ visible, onClose, children }: SheetProps) {
+  const insets = useSafeAreaInsets();
+
   // 닫히는 애니메이션을 보여 주려면 visible 이 false 가 된 뒤에도
   // 잠깐 더 떠 있어야 한다. 그래서 mounted 를 따로 둔다.
   const [mounted, setMounted] = useState(visible);
@@ -88,13 +96,13 @@ export function Sheet({ visible, onClose, children }: SheetProps) {
             onPress={() => undefined}
             className="rounded-t-3xl border-t border-surface-border bg-surface"
           >
-            <SafeAreaView edges={['bottom']}>
+            <View style={{ paddingBottom: Math.max(insets.bottom, MIN_BOTTOM) }}>
               <View className="items-center pb-1 pt-2.5">
                 <View className="h-1 w-9 rounded-full bg-surface-border" />
               </View>
 
               {children}
-            </SafeAreaView>
+            </View>
           </Pressable>
         </Animated.View>
       </View>

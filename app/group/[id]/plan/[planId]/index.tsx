@@ -196,7 +196,8 @@ export default function PlanDetailScreen() {
   }
 
   return (
-    <Screen edges={['left', 'right']}>
+    // 하단 플로팅 버튼이 홈 인디케이터를 침범하지 않게 bottom 을 넣는다.
+    <Screen edges={['left', 'right', 'bottom']}>
       <Stack.Screen
         options={{
           title: plan.title,
