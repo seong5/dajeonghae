@@ -44,7 +44,8 @@ function withTime(base: Date, picked: Date): Date {
 type Picking = 'date' | 'time';
 
 interface DateTimeFieldProps {
-  label: string;
+  /** 없으면 라벨 줄을 그리지 않는다 — 바로 위에 섹션 제목이 이미 있는 자리용. */
+  label?: string;
   value: Date;
   onChange: (next: Date) => void;
   minimumDate?: Date;
@@ -106,9 +107,13 @@ export function DateTimeField({
     else setPicking(mode);
   };
 
+  // 라벨이 없으면 "undefined 날짜" 로 읽히지 않게 앞머리를 통째로 뺀다.
+  const describe = (slot: string, text: string) =>
+    label ? `${label} ${slot}, ${text}` : `${slot}, ${text}`;
+
   return (
     <View className="gap-1.5">
-      <Text className="text-sm font-semibold text-ink">{label}</Text>
+      {label ? <Text className="text-sm font-semibold text-ink">{label}</Text> : null}
 
       {/* compact 는 이미 가로 2열 안에 놓이는 자리라(일정 등록의 시작/종료) 또 나누면 글자가 잘린다. */}
       <View className={compact ? 'gap-1.5' : 'flex-row gap-2'}>
@@ -116,7 +121,7 @@ export function DateTimeField({
           onPress={() => open('date')}
           icon="calendar-outline"
           text={formatDay(value)}
-          accessibilityLabel={`${label} 날짜, ${formatDay(value)}`}
+          accessibilityLabel={describe('날짜', formatDay(value))}
           compact={compact}
           className={compact ? '' : 'flex-[1.4]'}
         />
@@ -124,7 +129,7 @@ export function DateTimeField({
           onPress={() => open('time')}
           icon="time-outline"
           text={formatTime(value)}
-          accessibilityLabel={`${label} 시간, ${formatTime(value)}`}
+          accessibilityLabel={describe('시간', formatTime(value))}
           compact={compact}
           className={compact ? '' : 'flex-1'}
         />
@@ -137,7 +142,8 @@ export function DateTimeField({
           <View className="px-5 pb-4 pt-2">
             <View className="flex-row items-center justify-between pb-2">
               <Text className="text-base font-bold text-ink">
-                {label} · {picking === 'time' ? '시간' : '날짜'}
+                {label ? `${label} · ` : ''}
+                {picking === 'time' ? '시간' : '날짜'}
               </Text>
               <Pressable onPress={() => setPicking(null)} hitSlop={12}>
                 <Text className="text-sm font-semibold text-brand-600">완료</Text>
