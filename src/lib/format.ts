@@ -40,6 +40,22 @@ export function formatRange(start: string | Date, end: string | Date): string {
   return `${formatDateTime(startDate)} ~ ${formatDateTime(endDate)}`;
 }
 
+/**
+ * 일정 하나를 언제로 말할지.
+ *
+ * 확정(source='decision')으로 생긴 일정의 종료 시각은 아무도 정한 적이 없다 —
+ * confirm_plan_option 이 meet_at + duration_minutes(늘 120분)로 만든 추정치다.
+ * 추정치를 "오후 7시~9시" 라고 단정하지 않고 시작만 말한다.
+ * 직접 등록한 일정은 사용자가 종료를 골랐으므로 범위 그대로 보여 준다.
+ */
+export function formatEventWhen(
+  startsAt: string | Date,
+  endsAt: string | Date,
+  source: string,
+): string {
+  return source === 'decision' ? formatDateTime(startsAt) : formatRange(startsAt, endsAt);
+}
+
 /** 오늘 / 내일 / 8월 11일 (월) */
 export function formatDayLabel(value: string | Date): string {
   const date = toDate(value);

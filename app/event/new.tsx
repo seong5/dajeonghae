@@ -6,7 +6,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { DateTimeField, snapUpToStep } from '@/components/DateTimeField';
 import { Button, Field, Screen } from '@/components/ui';
-import { formatRange } from '@/lib/format';
+import { formatEventWhen } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
 import { useGroupStore } from '@/stores/groupStore';
 import type { CalendarEvent } from '@/types/database';
@@ -171,7 +171,7 @@ function ConflictCard({ conflicts }: { conflicts: CalendarEvent[] }) {
         return (
           <View key={event.id} className="gap-1 rounded-xl bg-brand-50 px-3.5 py-3">
             <Text className="text-[13px] font-semibold text-brand-700">
-              {formatRange(event.starts_at, event.ends_at)}
+              {formatEventWhen(event.starts_at, event.ends_at, event.source)}
             </Text>
             <Text className="text-[15px] font-bold text-ink" numberOfLines={1}>
               {event.title}

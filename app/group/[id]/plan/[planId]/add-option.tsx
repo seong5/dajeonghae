@@ -262,7 +262,7 @@ function DateTimeOption({ planId, groupId }: { planId: string; groupId: string }
           <View className="flex-row items-center gap-2">
             <Ionicons name="alert-circle-outline" size={18} color="#932E19" />
             <Text className="flex-1 text-[15px] font-bold text-brand-800">
-              {conflicts}명이 이 시간에 다른 일정이 있어요
+              {conflicts}명이 비슷한 시간에 다른 일정이 있어요
             </Text>
           </View>
 
