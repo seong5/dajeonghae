@@ -74,7 +74,7 @@ export default function ProfileScreen() {
 
   return (
     <Screen scroll>
-      <Text className="pb-1 text-display font-bold text-ink">나</Text>
+      <Text className="pb-1 text-display font-bold text-ink">마이페이지</Text>
 
       <View className="items-center gap-3.5 py-2">
         <Avatar nickname={profile?.nickname} uri={profile?.avatar_url} size="lg" />

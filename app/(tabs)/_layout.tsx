@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs, useRouter } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 
+import { Wordmark } from '@/components/ui';
 import { selectUnreadCount, useNotificationStore } from '@/stores/notificationStore';
 
 export default function TabsLayout() {
@@ -20,7 +21,9 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: '내 그룹',
+          // title 은 탭바 라벨용. 헤더만 워드마크로 덮는다.
+          title: '다정해',
+          headerTitle: () => <Wordmark label="다정해" />,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="people-outline" color={color} size={size} />
           ),
@@ -30,7 +33,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="calendar"
         options={{
-          title: '캘린더',
+          title: '다모여',
+          headerTitle: () => <Wordmark label="다모여" />,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="calendar-outline" color={color} size={size} />
           ),
@@ -39,8 +43,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: '나',
-          // 화면 안에 큰 "나" 타이틀을 두므로 네비 헤더는 숨긴다 (와이어프레임 11a)
+          title: '마이',
+          // 화면 안에 큰 "마이페이지" 타이틀을 두므로 네비 헤더는 숨긴다 (와이어프레임 11a)
           headerShown: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person-outline" color={color} size={size} />
