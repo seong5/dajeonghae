@@ -20,6 +20,9 @@ const headerStyle = {
   headerTintColor: '#1F2430',
   headerTitleStyle: { fontWeight: '600' as const },
   headerShadowVisible: false,
+  // 라벨 없이 화살표만. title 을 안 준 라우트는 세그먼트명("(tabs)")이 그대로 노출되고,
+  // group/[id] 처럼 title 이 빈 화면도 있어 라벨을 일관되게 만들 방법이 없다.
+  headerBackButtonDisplayMode: 'minimal' as const,
   contentStyle: { backgroundColor: '#FFF9F6' },
 };
 
@@ -76,7 +79,8 @@ function RootStack({ signedIn, onboarded }: { signedIn: boolean; onboarded: bool
         <Stack.Screen name="group/[id]/index" options={{ title: '' }} />
         {/* 타이틀은 방장/멤버에 따라 화면 안에서 바꾼다 */}
         <Stack.Screen name="group/[id]/settings" options={{ title: '그룹 정보' }} />
-        <Stack.Screen name="group/[id]/new-plan" options={{ title: '무엇을 정할까요?' }} />
+        {/* 화면 안 첫 라벨이 "무엇을 정할까요?" 라 헤더는 다른 문장을 쓴다 */}
+        <Stack.Screen name="group/[id]/new-plan" options={{ title: '다 같이 정해요' }} />
         <Stack.Screen name="group/[id]/plan/[planId]/index" options={{ title: '' }} />
         <Stack.Screen name="group/[id]/plan/[planId]/add-option" options={{ title: '후보 올리기' }} />
         <Stack.Screen
