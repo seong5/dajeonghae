@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 
-import { DateTimeField } from '@/components/DateTimeField';
+import { DateTimeField, snapUpToStep } from '@/components/DateTimeField';
 import { Button, Card, Field, Screen } from '@/components/ui';
 import { formatDateTime, formatDistance } from '@/lib/format';
 import { searchPlaces, type PlaceResult } from '@/lib/kakao';
@@ -179,7 +179,7 @@ function DateTimeOption({ planId, groupId }: { planId: string; groupId: string }
 
   const durationMinutes = detail?.plan.duration_minutes ?? 120;
 
-  const [startsAt, setStartsAt] = useState(() => addHours(new Date(), 24));
+  const [startsAt, setStartsAt] = useState(() => snapUpToStep(addHours(new Date(), 24)));
   const [conflicts, setConflicts] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { DateTimeField } from '@/components/DateTimeField';
+import { DateTimeField, snapUpToStep } from '@/components/DateTimeField';
 import { Button, Field, Screen } from '@/components/ui';
 import { formatRange } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
@@ -22,8 +22,8 @@ export default function NewEventScreen() {
   const [memo, setMemo] = useState('');
   const [groupId, setGroupId] = useState<string | null>(null);
 
-  const [startsAt, setStartsAt] = useState(() => addHours(new Date(), 1));
-  const [endsAt, setEndsAt] = useState(() => addHours(new Date(), 3));
+  const [startsAt, setStartsAt] = useState(() => snapUpToStep(addHours(new Date(), 1)));
+  const [endsAt, setEndsAt] = useState(() => snapUpToStep(addHours(new Date(), 3)));
 
   const [conflicts, setConflicts] = useState<CalendarEvent[]>([]);
   const [saving, setSaving] = useState(false);
