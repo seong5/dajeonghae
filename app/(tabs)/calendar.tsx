@@ -7,7 +7,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Badge, Button, Loading, Screen } from '@/components/ui';
 import { MonthGrid, dayKey } from '@/features/calendar/MonthGrid';
-import { formatDayLabel, formatRange, toDate } from '@/lib/format';
+import { formatDayLabel, formatEventWhen, toDate } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
 import type { CalendarEvent } from '@/types/database';
 
@@ -102,13 +102,27 @@ export default function CalendarScreen() {
                 <View className="flex-row items-center gap-2 rounded-2xl border border-brand-200 bg-brand-100 px-3.5 py-3">
                   <Ionicons name="alert-circle-outline" size={17} color="#932E19" />
                   <Text className="text-[13px] font-semibold text-brand-800">
-                    이 시간에 일정이 겹쳐요
+                    비슷한 시간에 다른 일정이 있어요
                   </Text>
                 </View>
               ) : null}
 
               {selectedEvents.map((event) => (
-                <EventCard key={event.id} event={event} conflicting={conflicting.has(event.id)} />
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  conflicting={conflicting.has(event.id)}
+                  onOpenPlan={
+                    // 확정 일정만 갈 곳이 있다. 직접 등록한 일정은 아직 상세 화면이 없다.
+                    event.source === 'decision' && event.plan_id && event.group_id
+                      ? () =>
+                          router.push({
+                            pathname: '/group/[id]/plan/[planId]',
+                            params: { id: event.group_id!, planId: event.plan_id! },
+                          })
+                      : undefined
+                  }
+                />
               ))}
             </>
           )}
@@ -141,14 +155,27 @@ function EmptyMonth({ onAdd }: { onAdd: () => void }) {
   );
 }
 
-function EventCard({ event, conflicting }: { event: CalendarEvent; conflicting: boolean }) {
+function EventCard({
+  event,
+  conflicting,
+  onOpenPlan,
+}: {
+  event: CalendarEvent;
+  conflicting: boolean;
+  /** 없으면 눌리지 않는다 — 갈 곳이 있는 일정에만 준다. */
+  onOpenPlan?: () => void;
+}) {
   const fromDecision = event.source === 'decision';
 
   return (
-    <View
+    <Pressable
+      onPress={onOpenPlan}
+      disabled={!onOpenPlan}
+      accessibilityRole={onOpenPlan ? 'button' : undefined}
+      accessibilityLabel={onOpenPlan ? `${event.title} 정하기 보기` : undefined}
       className={`flex-row gap-3.5 rounded-2xl border bg-surface p-4 ${
         conflicting ? 'border-brand-200' : 'border-surface-border'
-      }`}
+      } ${onOpenPlan ? 'active:bg-surface-sunken' : ''}`}
     >
       {/* 왼쪽 색 막대는 "어디서 온 일정인가" 를 나타낸다 (확정 / 개인·직접 등록). */}
       <View
@@ -161,7 +188,7 @@ function EventCard({ event, conflicting }: { event: CalendarEvent; conflicting: 
             conflicting ? 'font-semibold text-brand-800' : 'text-ink-muted'
           }`}
         >
-          {formatRange(event.starts_at, event.ends_at)}
+          {formatEventWhen(event.starts_at, event.ends_at, event.source)}
         </Text>
 
         <Text className="text-base font-bold text-ink" numberOfLines={2}>
@@ -175,14 +202,17 @@ function EventCard({ event, conflicting }: { event: CalendarEvent; conflicting: 
         ) : null}
       </View>
 
-      <View>
+      <View className="items-end gap-1.5">
         {fromDecision ? (
           <Badge label="투표로 확정" tone="accent" />
         ) : event.group_id === null ? (
           <Badge label="개인" tone="neutral" />
         ) : null}
+
+        {/* 어떤 카드가 눌리는지 알려 주는 유일한 표시. */}
+        {onOpenPlan ? <Ionicons name="chevron-forward" size={16} color="#9CA3AF" /> : null}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
