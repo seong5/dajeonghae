@@ -49,8 +49,11 @@ export default function MyGroupsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F4603C" />
         }
         ListHeaderComponent={
-          <Text className="pb-2 text-base text-ink-muted">
-            {profile?.nickname ? `${profile.nickname}님, ` : ''}오늘은 뭐 하실래요?
+          // 로그인 화면(login.tsx)과 같은 태그라인·같은 강조를 쓴다. 두 화면이 같은 목소리로 말하도록.
+          <Text className="pb-3 text-[17px] leading-6 text-ink-muted">
+            {profile?.nickname ? `${profile.nickname}님,\n` : ''}
+            언제, 어디서 만날지{' '}
+            <Text className="font-semibold text-brand-600">다정해요</Text>
           </Text>
         }
         ListEmptyComponent={
