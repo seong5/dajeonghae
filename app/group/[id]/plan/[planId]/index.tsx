@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Share, Text, View } from 'react-native';
 
 import {
   ActionSheet,
@@ -608,8 +609,64 @@ function OptionCard({
             />
           </View>
         )}
+
+        {isWinner ? <PlaceActions option={option} /> : null}
       </View>
     </Card>
+  );
+}
+
+/**
+ * 정해진 뒤 실제로 하는 일 — "여기 어디지", "어떻게 가지".
+ * 카카오에서 고른 장소만 place_url·phone 을 갖는다. 직접 입력한 후보나
+ * 시간·메뉴 후보에서는 줄 자체가 그려지지 않는다.
+ *
+ * 지도 SDK 는 쓰지 않는다. 네이티브 모듈이라 Expo Go 가 깨지는데,
+ * place_url(카카오맵 장소 페이지)이 길찾기·리뷰·영업시간까지 다 품고 있다.
+ */
+function PlaceActions({ option }: { option: PlanOptionWithStats }) {
+  if (!option.place_url && !option.phone) return null;
+
+  return (
+    <View className="flex-row gap-2 border-t border-surface-border pt-3">
+      {option.place_url ? (
+        <PlaceActionButton
+          icon="map-outline"
+          label="지도로 보기"
+          // 브라우저가 안 열려도 앱이 죽으면 안 된다.
+          onPress={() => void WebBrowser.openBrowserAsync(option.place_url!).catch(() => undefined)}
+        />
+      ) : null}
+
+      {option.phone ? (
+        <PlaceActionButton
+          icon="call-outline"
+          label="전화"
+          onPress={() => void Linking.openURL(`tel:${option.phone}`).catch(() => undefined)}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function PlaceActionButton({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      className="h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border border-surface-border active:bg-surface-sunken"
+    >
+      <Ionicons name={icon} size={16} color="#12876F" />
+      <Text className="text-sm font-semibold text-accent-700">{label}</Text>
+    </Pressable>
   );
 }
 

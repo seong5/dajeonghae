@@ -205,7 +205,14 @@ export function buildFixtures(myId: string): Fixtures {
     title: string,
     stats: { likes: number; dislikes: number; myVote: PlanOptionWithStats['myVote'] },
     creator: typeof me,
-    place?: { place_name: string; road_address: string; category_name: string },
+    place?: {
+      place_name: string;
+      road_address: string;
+      category_name: string;
+      /** 확정 카드의 "지도로 보기"·"전화" 를 목업만으로 확인하려면 이 둘이 있어야 한다. */
+      place_url?: string;
+      phone?: string;
+    },
   ): PlanOptionWithStats => ({
     id: optionId,
     plan_id: planId,
@@ -216,8 +223,8 @@ export function buildFixtures(myId: string): Fixtures {
     address: null,
     road_address: place?.road_address ?? null,
     category_name: place?.category_name ?? null,
-    place_url: null,
-    phone: null,
+    place_url: place?.place_url ?? null,
+    phone: place?.phone ?? null,
     lat: null,
     lng: null,
     starts_at: null,
@@ -279,6 +286,8 @@ export function buildFixtures(myId: string): Fixtures {
           place_name: '망원 파스타',
           road_address: '마포구 월드컵로 13길 3',
           category_name: '음식점 > 양식 > 이탈리안',
+          place_url: 'https://place.map.kakao.com/1',
+          phone: '02-333-1234',
         }),
         option(id('406'), PLAN.resolved, '연남 브런치', { likes: 0, dislikes: 1, myVote: null }, me),
       ],
@@ -290,6 +299,8 @@ export function buildFixtures(myId: string): Fixtures {
           place_name: '연남 서서갈비',
           road_address: '마포구 연남로 32',
           category_name: '음식점 > 한식 > 육류,고기',
+          // 전화번호는 일부러 비워 둔다 — 버튼이 하나만 뜨는 경우도 눈으로 봐야 한다.
+          place_url: 'https://place.map.kakao.com/2',
         }),
         option(id('452'), PLAN.resolvedPlace, '합정 곱창', { likes: 1, dislikes: 1, myVote: null }, junseo),
       ],
