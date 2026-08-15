@@ -13,7 +13,8 @@ export default function TabsLayout() {
         headerShadowVisible: false,
         headerTitleStyle: { fontWeight: '600' },
         tabBarActiveTintColor: '#F4603C',
-        tabBarInactiveTintColor: '#9CA3AF',
+        // 라벨이 10~12px 텍스트라 아이콘 기준(3:1)이 아니라 본문 기준이 필요하다.
+        tabBarInactiveTintColor: '#6B7280',
         tabBarStyle: { backgroundColor: '#FFFFFF', borderTopColor: '#F0E7E2' },
         sceneStyle: { backgroundColor: '#FFF9F6' },
       }}

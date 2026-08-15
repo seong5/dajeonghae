@@ -204,13 +204,13 @@ function SlotButton({
       accessibilityLabel={accessibilityLabel}
       className={`h-12 flex-row items-center gap-2 rounded-xl border border-surface-border bg-surface px-4 active:bg-surface-sunken ${className}`}
     >
-      {compact ? null : <Ionicons name={icon} size={17} color="#9CA3AF" />}
+      {compact ? null : <Ionicons name={icon} size={17} color="#898F9A" />}
 
       <Text className={`flex-1 text-ink ${compact ? 'text-[15px]' : 'text-base'}`} numberOfLines={1}>
         {text}
       </Text>
 
-      <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+      <Ionicons name="chevron-forward" size={16} color="#898F9A" />
     </Pressable>
   );
 }

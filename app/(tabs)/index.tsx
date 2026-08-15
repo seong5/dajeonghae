@@ -117,7 +117,7 @@ function GroupCard({ group, onPress }: { group: GroupSummary; onPress: () => voi
           </Text>
         </View>
 
-        <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
+        <Ionicons name="chevron-forward" size={18} color="#898F9A" />
       </View>
     </Card>
   );

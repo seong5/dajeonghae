@@ -210,7 +210,7 @@ function EventCard({
         ) : null}
 
         {/* 어떤 카드가 눌리는지 알려 주는 유일한 표시. */}
-        {onOpenPlan ? <Ionicons name="chevron-forward" size={16} color="#9CA3AF" /> : null}
+        {onOpenPlan ? <Ionicons name="chevron-forward" size={16} color="#898F9A" /> : null}
       </View>
     </Pressable>
   );

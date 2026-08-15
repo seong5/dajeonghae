@@ -187,7 +187,7 @@ function VoteCard({
           <Ionicons
             name={likePicked ? 'heart' : 'heart-outline'}
             size={14}
-            color={likePicked ? '#FFFFFF' : '#9CA3AF'}
+            color={likePicked ? '#FFFFFF' : '#898F9A'}
           />
           <Text
             className={`text-sm font-semibold ${likePicked ? 'text-white' : 'text-ink-subtle'}`}
@@ -217,14 +217,14 @@ function CalendarMockup() {
   return (
     <View className="gap-3.5 rounded-3xl bg-accent-100 px-[18px] py-5">
       <View className="flex-row items-center gap-2.5 rounded-2xl border border-accent-300 bg-surface p-4">
-        <Ionicons name="checkmark" size={20} color="#12876F" />
+        <Ionicons name="checkmark" size={20} color="#118069" />
         <Text className="flex-1 text-base font-bold text-ink">연남 서서갈비</Text>
         <View className="rounded-full bg-accent-100 px-2.5 py-1">
           <Text className="text-xs font-semibold text-accent-700">최종</Text>
         </View>
       </View>
 
-      <Ionicons name="arrow-down" size={22} color="#12876F" style={{ alignSelf: 'center' }} />
+      <Ionicons name="arrow-down" size={22} color="#118069" style={{ alignSelf: 'center' }} />
 
       <View className="flex-row gap-3 rounded-2xl border border-accent-300 bg-surface p-4">
         <View className="w-[3px] rounded-sm bg-accent-500" />

@@ -181,7 +181,7 @@ function describeKind(item: NotificationItem): RowLook {
     return {
       box: 'bg-surface-sunken border border-surface-border',
       icon: 'help-outline',
-      iconColor: '#9CA3AF',
+      iconColor: '#898F9A',
       groupColor: 'text-ink-muted',
     };
   }
@@ -200,7 +200,7 @@ function describeKind(item: NotificationItem): RowLook {
       return {
         box: 'bg-accent-100',
         icon: 'checkmark',
-        iconColor: '#12876F',
+        iconColor: '#118069',
         groupColor: 'text-accent-700',
       };
     case 'tie':
