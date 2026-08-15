@@ -1,6 +1,7 @@
+import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
 
 import { Avatar, Badge, Button, Card, Field, Screen } from '@/components/ui';
 import { useAuthStore } from '@/stores/authStore';
@@ -28,12 +29,14 @@ export default function GroupSettingsScreen() {
   const transferOwnership = useGroupStore((state) => state.transferOwnership);
   const deleteGroup = useGroupStore((state) => state.deleteGroup);
   const leaveGroup = useGroupStore((state) => state.leaveGroup);
+  const rotateInviteCode = useGroupStore((state) => state.rotateInviteCode);
 
   const isOwner = group?.role === 'owner';
 
   const [name, setName] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
   const [saving, setSaving] = useState(false);
+  const [rotating, setRotating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useFocusEffect(
@@ -54,6 +57,35 @@ export default function GroupSettingsScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleShare = async () => {
+    if (!group) return;
+    await Share.share({
+      message:
+        `${group.name} 에 초대할게요!\n` +
+        `초대코드: ${group.invite_code}\n` +
+        `dajeonghae://join?code=${group.invite_code}`,
+    });
+  };
+
+  const handleRotate = () => {
+    Alert.alert('초대코드를 새로 만들까요?', '지금 코드는 더 이상 쓸 수 없게 돼요.', [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '새로 만들기',
+        onPress: async () => {
+          setRotating(true);
+          try {
+            await rotateInviteCode(groupId);
+          } catch (caught) {
+            Alert.alert('앗', caught instanceof Error ? caught.message : '실패했어요');
+          } finally {
+            setRotating(false);
+          }
+        },
+      },
+    ]);
   };
 
   const handleKick = (member: MemberWithProfile) => {
@@ -169,6 +201,38 @@ export default function GroupSettingsScreen() {
       />
 
       <ScrollView contentContainerClassName="gap-6 pb-6" showsVerticalScrollIndicator={false}>
+        {/*
+          맨 위. 이 화면에서 실제로 자주 하는 일은 초대다 — 이름·설명은 한 번 정하면 잘 안 고친다.
+          방장·멤버 둘 다 본다. 초대는 방장만 하는 일이 아니고, 코드 재발급만 방장 몫이다.
+        */}
+        {group ? (
+          <Card>
+            <View className="gap-3">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-sm font-semibold text-ink-muted">초대코드</Text>
+                {isOwner ? (
+                  <Pressable onPress={handleRotate} disabled={rotating} hitSlop={8}>
+                    <Text className="text-xs font-semibold text-brand-600">
+                      {rotating ? '만드는 중…' : '새로 만들기'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <Text className="text-3xl font-bold tracking-[6px] text-ink">
+                {group.invite_code}
+              </Text>
+
+              <Button
+                label="초대 링크 공유하기"
+                variant="secondary"
+                onPress={() => void handleShare()}
+                icon={<Ionicons name="share-outline" size={16} color="#B9351A" />}
+              />
+            </View>
+          </Card>
+        ) : null}
+
         {isOwner ? (
           <View className="gap-4">
             <View className="gap-1.5">
@@ -202,9 +266,6 @@ export default function GroupSettingsScreen() {
               {group?.description ? (
                 <Text className="text-sm text-ink-muted">{group.description}</Text>
               ) : null}
-              <Text className="mt-1 text-xs text-ink-subtle">
-                초대코드 {group?.invite_code ?? ''}
-              </Text>
             </View>
           </Card>
         )}
