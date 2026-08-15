@@ -39,6 +39,7 @@ export default function PlanDetailScreen() {
   const removeOption = usePlanStore((state) => state.removeOption);
   const resolveTie = usePlanStore((state) => state.resolveTie);
   const cancelPlan = usePlanStore((state) => state.cancelPlan);
+  const deletePlan = usePlanStore((state) => state.deletePlan);
   const fetchPlanDetail = usePlanStore((state) => state.fetchPlanDetail);
 
   const myId = useAuthStore((state) => state.session?.user.id);
@@ -127,6 +128,17 @@ export default function PlanDetailScreen() {
     }
   }, [planId, groupId, cancelPlan, fetchPlanDetail]);
 
+  // 후보·표·알림은 물론 확정된 캘린더 일정까지 cascade 로 함께 사라진다
+  // (events.plan_id on delete cascade). 그래서 확인 문구를 상태별로 나눈다.
+  const handleDeletePlan = useCallback(async () => {
+    try {
+      await deletePlan(planId, groupId);
+      router.back();
+    } catch (caught) {
+      Alert.alert('앗', caught instanceof Error ? caught.message : '지우지 못했어요');
+    }
+  }, [planId, groupId, deletePlan, router]);
+
   if (!detail) {
     return (
       <Screen>
@@ -154,20 +166,29 @@ export default function PlanDetailScreen() {
   // 상태에 따라 할 수 있는 보조 동작을 모은다. 비어 있으면 ⋯ 자체를 숨긴다.
   const menuActions: ActionSheetItem[] = [];
 
-  if (plan.status === 'open' || plan.status === 'tie') {
-    // RLS 「plans: 생성자 또는 방장만 수정」 과 같은 조건.
-    if (plan.created_by === myId || isOwner) {
-      menuActions.push({
-        label: '정하기 취소',
-        destructive: true,
-        onPress: () => void handleCancelPlan(),
-        confirm: {
-          title: '이 정하기를 취소할까요?',
-          description: '정하기가 멈추고 되돌릴 수 없어요.',
-          confirmLabel: '취소하기',
-        },
-      });
-    }
+  // RLS 「plans: 생성자 또는 방장만 수정/삭제」 와 같은 조건.
+  const canManage = plan.created_by === myId || isOwner;
+
+  if (canManage && (plan.status === 'open' || plan.status === 'tie')) {
+    menuActions.push({
+      label: '정하기 고치기',
+      onPress: () =>
+        router.push({
+          pathname: '/group/[id]/plan/[planId]/edit',
+          params: { id: groupId, planId },
+        }),
+    });
+
+    menuActions.push({
+      label: '정하기 취소',
+      destructive: true,
+      onPress: () => void handleCancelPlan(),
+      confirm: {
+        title: '이 정하기를 취소할까요?',
+        description: '정하기가 멈추고 되돌릴 수 없어요.',
+        confirmLabel: '취소하기',
+      },
+    });
   }
 
   if (plan.status === 'resolved' && winner) {
@@ -192,6 +213,24 @@ export default function PlanDetailScreen() {
     menuActions.push({
       label: '다시 만들기',
       onPress: () => router.push({ pathname: '/group/[id]/new-plan', params: { id: groupId } }),
+    });
+  }
+
+  // 삭제는 어느 상태에서든 된다. 다만 확정된 것을 지우면 캘린더 일정까지 사라지므로
+  // (events.plan_id on delete cascade) 그 경우만 문구를 다르게 쓴다.
+  if (canManage) {
+    menuActions.push({
+      label: '정하기 삭제',
+      destructive: true,
+      onPress: () => void handleDeletePlan(),
+      confirm: {
+        title: '이 정하기를 지울까요?',
+        description:
+          plan.status === 'resolved'
+            ? '정해진 약속과 캘린더 일정이 함께 사라져요. 되돌릴 수 없어요.'
+            : '후보와 표가 전부 사라져요. 되돌릴 수 없어요.',
+        confirmLabel: '지우기',
+      },
     });
   }
 
@@ -224,6 +263,7 @@ export default function PlanDetailScreen() {
           optionCount={options.length}
           tiedCount={tiedIds.size}
           isOwner={isOwner ?? false}
+          winnerStartsAt={winner?.starts_at ?? null}
         />
 
         {options.length === 0 ? (
@@ -323,13 +363,16 @@ function StatusBanner({
   optionCount,
   tiedCount,
   isOwner,
+  winnerStartsAt,
 }: {
   plan: DecisionPlan;
   optionCount: number;
   tiedCount: number;
   isOwner: boolean;
+  /** kind='datetime' 은 meet_at 이 늘 비어 있고 이긴 후보의 starts_at 이 약속 시각이다. */
+  winnerStartsAt: string | null;
 }) {
-  const banner = describeBanner(plan, optionCount, tiedCount, isOwner);
+  const banner = describeBanner(plan, optionCount, tiedCount, isOwner, winnerStartsAt);
 
   return (
     <View className={`flex-row items-start gap-3 rounded-2xl border px-5 py-3.5 ${banner.box}`}>
@@ -356,6 +399,7 @@ function describeBanner(
   optionCount: number,
   tiedCount: number,
   isOwner: boolean,
+  winnerStartsAt: string | null,
 ): BannerSpec {
   switch (plan.status) {
     case 'open': {
@@ -396,17 +440,21 @@ function describeBanner(
           : `${tiedCount}개가 공동 1위예요. 방장만 고를 수 있어요.`,
       };
 
-    case 'resolved':
+    case 'resolved': {
+      // confirm_plan_option 과 같은 규칙 — datetime 은 이긴 후보의 시각이 곧 약속 시각이다.
+      const meetAt = plan.kind === 'datetime' ? (winnerStartsAt ?? plan.meet_at) : plan.meet_at;
+
       return {
         box: 'border-accent-300 bg-accent-100',
         icon: 'checkmark-circle-outline',
         iconColor: '#12876F',
         titleColor: 'text-accent-700',
         title: '정해졌어요',
-        description: plan.meet_at
-          ? `${formatDateTime(plan.meet_at)} · 캘린더에 넣어 뒀어요`
+        description: meetAt
+          ? `${formatDateTime(meetAt)} · 캘린더에 넣어 뒀어요`
           : '캘린더에 넣어 뒀어요',
       };
+    }
 
     case 'no_winner':
       return {

@@ -11,7 +11,7 @@ import {
 
 import type { GroupSummary, MemberWithProfile } from '@/stores/groupStore';
 import type { NotificationItem } from '@/stores/notificationStore';
-import type { PlanDetail, PlanOptionWithStats } from '@/stores/planStore';
+import type { PlanDetail, PlanOptionWithStats, PlanSummary } from '@/stores/planStore';
 import type { CalendarEvent, DecisionPlan, PlanKind, PlanStatus } from '@/types/database';
 
 // ============================================================
@@ -58,7 +58,7 @@ const PLAN = {
 export interface Fixtures {
   groups: GroupSummary[];
   membersByGroup: Record<string, MemberWithProfile[]>;
-  plansByGroup: Record<string, DecisionPlan[]>;
+  plansByGroup: Record<string, PlanSummary[]>;
   detailByPlan: Record<string, PlanDetail>;
   events: CalendarEvent[];
   notifications: NotificationItem[];
@@ -197,10 +197,6 @@ export function buildFixtures(myId: string): Fixtures {
     }),
   ];
 
-  const plansByGroup: Record<string, DecisionPlan[]> = {};
-  for (const item of plans) {
-    (plansByGroup[item.group_id] ??= []).push(item);
-  }
 
   // ── 후보 ──────────────────────────────────────────────────
   const option = (
@@ -338,6 +334,28 @@ export function buildFixtures(myId: string): Fixtures {
     created_at: iso(subDays(now, 2)),
     updated_at: iso(subDays(now, 2)),
   });
+
+  // detailByPlan 이 만들어진 뒤에 묶는다 — 확정된 후보를 거기서 찾아 붙여야 하고,
+  // 그래야 실제 fetchPlans 가 조인해 오는 모양(PlanSummary.confirmed)과 같아진다.
+  const plansByGroup: Record<string, PlanSummary[]> = {};
+  for (const item of plans) {
+    const winner = item.confirmed_option_id
+      ? detailByPlan[item.id]?.options.find((option) => option.id === item.confirmed_option_id)
+      : undefined;
+
+    (plansByGroup[item.group_id] ??= []).push({
+      ...item,
+      confirmed: winner
+        ? {
+            title: winner.title,
+            place_name: winner.place_name,
+            road_address: winner.road_address,
+            address: winner.address,
+            starts_at: winner.starts_at,
+          }
+        : null,
+    });
+  }
 
   // 캘린더 화면의 겹침 감지가 "시작 시각순" 을 전제로 하므로 정렬해서 넣는다.
   const events: CalendarEvent[] = [

@@ -31,6 +31,17 @@ export interface PlanOptionWithStats extends PlanOption {
   myVote: VoteValue | null;
 }
 
+/**
+ * 목록용 플랜. 확정된 후보를 함께 들고 온다 —
+ * 그룹 홈에서 "무엇으로 정해졌는지" 를 보려면 제목만으로는 부족하다.
+ */
+export interface PlanSummary extends DecisionPlan {
+  confirmed: Pick<
+    PlanOption,
+    'title' | 'place_name' | 'road_address' | 'address' | 'starts_at'
+  > | null;
+}
+
 export interface PlanDetail {
   plan: DecisionPlan;
   options: PlanOptionWithStats[];
@@ -69,13 +80,21 @@ export interface AddOptionInput {
 }
 
 interface PlanState {
-  plansByGroup: Record<string, DecisionPlan[]>;
+  plansByGroup: Record<string, PlanSummary[]>;
   detailByPlan: Record<string, PlanDetail>;
   loadingPlanIds: string[];
 
   fetchPlans: (groupId: string) => Promise<void>;
   createPlan: (input: CreatePlanInput) => Promise<DecisionPlan>;
   cancelPlan: (planId: string, groupId: string) => Promise<void>;
+  /** 생성자 또는 방장만 (rls.sql 「plans: 생성자 또는 방장만 수정」). open·tie 에서만 부른다. */
+  updatePlan: (
+    planId: string,
+    groupId: string,
+    patch: { title?: string; closesAt?: Date },
+  ) => Promise<void>;
+  /** 생성자 또는 방장만. 후보·표·알림과 확정된 캘린더 일정까지 cascade 로 함께 지워진다. */
+  deletePlan: (planId: string, groupId: string) => Promise<void>;
 
   fetchPlanDetail: (planId: string) => Promise<void>;
   addOption: (input: AddOptionInput) => Promise<void>;
@@ -103,7 +122,8 @@ export const usePlanStore = create<PlanState>((set, get) => ({
 
     const { data, error } = await supabase
       .from('decision_plans')
-      .select('*')
+      // 한 줄 리터럴이어야 supabase-js 가 결과 타입을 추론한다. 쪼개 붙이면 any 가 된다.
+      .select('*, confirmed:options!decision_plans_confirmed_option_fkey(title, place_name, road_address, address, starts_at)')
       .eq('group_id', groupId)
       .order('closes_at', { ascending: false });
 
@@ -150,6 +170,46 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       .eq('id', planId);
 
     if (error) throw new Error('정하기를 취소하지 못했어요');
+    await get().fetchPlans(groupId);
+  },
+
+  updatePlan: async (planId, groupId, patch) => {
+    const next: { title?: string; closes_at?: string } = {};
+
+    if (patch.title !== undefined) {
+      // createPlan 과 같은 규칙을 쓴다.
+      const title = patch.title.trim();
+      if (!title) throw new Error('무엇을 정할지 적어 주세요');
+      if (title.length > 60) throw new Error('제목은 60자까지 쓸 수 있어요');
+      next.title = title;
+    }
+
+    if (patch.closesAt !== undefined) {
+      // 과거로 당기면 저장하자마자 cron 이 확정해 버린다.
+      if (patch.closesAt.getTime() <= Date.now()) {
+        throw new Error('마감 시각은 지금보다 뒤여야 해요');
+      }
+      next.closes_at = patch.closesAt.toISOString();
+    }
+
+    if (Object.keys(next).length === 0) return;
+
+    const { error } = await supabase.from('decision_plans').update(next).eq('id', planId);
+    if (error) throw new Error('정하기를 고치지 못했어요');
+
+    await Promise.all([get().fetchPlans(groupId), get().fetchPlanDetail(planId)]);
+  },
+
+  deletePlan: async (planId, groupId) => {
+    const { error } = await supabase.from('decision_plans').delete().eq('id', planId);
+    if (error) throw new Error('정하기를 지우지 못했어요');
+
+    // 지워진 플랜의 상세는 들고 있어 봐야 화면이 없는 걸 가리킨다.
+    set((state) => {
+      const { [planId]: _removed, ...rest } = state.detailByPlan;
+      return { detailByPlan: rest };
+    });
+
     await get().fetchPlans(groupId);
   },
 

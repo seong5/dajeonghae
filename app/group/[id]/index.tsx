@@ -6,8 +6,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Avatar, Button, Card, EmptyState, PlanStatusBadge, Screen } from '@/components/ui';
 import { formatDateTime, formatTimeLeft, isClosingSoon } from '@/lib/format';
 import { useGroupStore } from '@/stores/groupStore';
-import { usePlanStore } from '@/stores/planStore';
-import type { DecisionPlan } from '@/types/database';
+import { usePlanStore, type PlanSummary } from '@/stores/planStore';
 
 export default function GroupHomeScreen() {
   const router = useRouter();
@@ -144,11 +143,13 @@ export default function GroupHomeScreen() {
   );
 }
 
-function PlanCard({ plan, onPress }: { plan: DecisionPlan; onPress: () => void }) {
+function PlanCard({ plan, onPress }: { plan: PlanSummary; onPress: () => void }) {
+  if (plan.status === 'resolved') return <ResolvedCard plan={plan} onPress={onPress} />;
+
   const urgent = plan.status === 'open' && isClosingSoon(plan.closes_at);
 
   return (
-    <Card onPress={onPress} highlighted={plan.status === 'resolved'}>
+    <Card onPress={onPress}>
       <View className="gap-2">
         <View className="flex-row items-start gap-2">
           <Text className="flex-1 text-base font-semibold text-ink" numberOfLines={2}>
@@ -167,7 +168,55 @@ function PlanCard({ plan, onPress }: { plan: DecisionPlan; onPress: () => void }
   );
 }
 
-function splitPlans(plans: DecisionPlan[]) {
+/**
+ * 확정된 정하기는 목록 항목이 아니라 약속 카드로 읽힌다 — 언제 · 어디서 · 어느 주소.
+ * 제목("15일 저녁")은 답을 얻으려고 던진 질문이라 답이 나온 뒤에는 머리를 차지하지 않는다.
+ */
+function ResolvedCard({ plan, onPress }: { plan: PlanSummary; onPress: () => void }) {
+  // confirm_plan_option 과 같은 규칙 — datetime 은 meet_at 이 늘 비어 있고
+  // 이긴 후보의 starts_at 이 약속 시각이다.
+  const meetAt =
+    plan.kind === 'datetime' ? (plan.confirmed?.starts_at ?? plan.meet_at) : plan.meet_at;
+
+  // datetime 은 후보 제목이 곧 날짜 문자열이라 머리와 겹친다. 그때는 플랜 제목을 쓴다.
+  const what =
+    plan.kind === 'datetime'
+      ? plan.title
+      : (plan.confirmed?.place_name ?? plan.confirmed?.title ?? plan.title);
+
+  const address = plan.confirmed?.road_address ?? plan.confirmed?.address ?? null;
+
+  // 머리가 비면 무엇에 관한 카드인지 알 수 없으므로 시각이 없을 땐 제목이 올라온다.
+  const headline = meetAt ? formatDateTime(meetAt) : plan.title;
+
+  return (
+    <Card onPress={onPress} highlighted>
+      <View className="gap-1.5">
+        <View className="flex-row items-start gap-2">
+          <Text className="flex-1 text-[15px] font-bold text-accent-700" numberOfLines={1}>
+            {headline}
+          </Text>
+          <PlanStatusBadge status={plan.status} />
+        </View>
+
+        {/* 제목이 머리로 올라간 경우 같은 말을 두 번 쓰지 않는다. */}
+        {what !== headline ? (
+          <Text className="text-base font-semibold text-ink" numberOfLines={1}>
+            {what}
+          </Text>
+        ) : null}
+
+        {address ? (
+          <Text className="text-xs text-ink-subtle" numberOfLines={1}>
+            {address}
+          </Text>
+        ) : null}
+      </View>
+    </Card>
+  );
+}
+
+function splitPlans(plans: PlanSummary[]) {
   // tie 는 아직 안 끝난 상태다. 방장이 골라야 하므로 "정하는 중" 에 남겨 둔다.
   // resolved 를 따로 세우는 이유: 확정은 결과가 있는 것이고 no_winner·cancelled 는 아무 일도
   // 일어나지 않은 것이다. 한 통에 넣으면 다가올 약속이 취소된 것들 사이에 묻힌다.

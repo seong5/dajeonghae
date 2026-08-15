@@ -83,6 +83,7 @@ function RootStack({ signedIn, onboarded }: { signedIn: boolean; onboarded: bool
         <Stack.Screen name="group/[id]/new-plan" options={{ title: '다 같이 정해요' }} />
         <Stack.Screen name="group/[id]/plan/[planId]/index" options={{ title: '' }} />
         <Stack.Screen name="group/[id]/plan/[planId]/add-option" options={{ title: '후보 올리기' }} />
+        <Stack.Screen name="group/[id]/plan/[planId]/edit" options={{ title: '정하기 고치기' }} />
         <Stack.Screen
           name="event/new"
           options={{ title: '일정 추가', presentation: 'modal' }}
