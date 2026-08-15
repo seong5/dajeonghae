@@ -281,7 +281,7 @@ export default function PlanDetailScreen() {
             ) : null}
             {others.length > 0 ? (
               <>
-                <Text className="mt-2 text-sm font-bold text-ink-muted">다른 후보들</Text>
+                <Text className="mt-2 text-sm font-bold text-ink-muted" accessibilityRole="header">다른 후보들</Text>
                 {others.map((option) => (
                   <OptionCard key={option.id} option={option} variant="readonly" />
                 ))}
@@ -448,7 +448,7 @@ function describeBanner(
       return {
         box: 'border-accent-300 bg-accent-100',
         icon: 'checkmark-circle-outline',
-        iconColor: '#12876F',
+        iconColor: '#118069',
         titleColor: 'text-accent-700',
         title: '정해졌어요',
         description: meetAt
@@ -461,7 +461,7 @@ function describeBanner(
       return {
         box: 'border-surface-border bg-surface-sunken',
         icon: 'help-circle-outline',
-        iconColor: '#9CA3AF',
+        iconColor: '#898F9A',
         titleColor: 'text-ink-muted',
         title: '못 정했어요',
         // 사유는 후보가 남아 있는지로 갈린다. DB 의 resolve_plan() 과 같은 갈림길.
@@ -475,7 +475,7 @@ function describeBanner(
       return {
         box: 'border-surface-border bg-surface-sunken',
         icon: 'close-circle-outline',
-        iconColor: '#9CA3AF',
+        iconColor: '#898F9A',
         titleColor: 'text-ink-muted',
         title: '취소됐어요',
         // 취소한 사람을 저장하지 않으므로 주체 없이 쓴다.
@@ -582,7 +582,7 @@ function OptionCard({
           {canDelete && onDelete ? (
             // 아이콘 17px 만으로는 최소 터치 영역 44px 에 못 미쳐 hitSlop 으로 채운다.
             <Pressable onPress={onDelete} hitSlop={14} accessibilityLabel="후보 지우기">
-              <Ionicons name="trash-outline" size={16} color="#9CA3AF" />
+              <Ionicons name="trash-outline" size={16} color="#898F9A" />
             </Pressable>
           ) : null}
         </View>
@@ -664,7 +664,7 @@ function PlaceActionButton({
       accessibilityRole="button"
       className="h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border border-surface-border active:bg-surface-sunken"
     >
-      <Ionicons name={icon} size={16} color="#12876F" />
+      <Ionicons name={icon} size={16} color="#118069" />
       <Text className="text-sm font-semibold text-accent-700">{label}</Text>
     </Pressable>
   );
@@ -696,7 +696,7 @@ function OptionPickCard({
         <Ionicons
           name={selected ? 'radio-button-on' : 'radio-button-off'}
           size={22}
-          color={selected ? '#F4603C' : '#9CA3AF'}
+          color={selected ? '#F4603C' : '#898F9A'}
         />
         <View className="flex-1 gap-1">
           <Text className="text-base font-bold text-ink">{option.title}</Text>
@@ -754,7 +754,8 @@ function VoteButton({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={isLike ? '좋아요' : '싫어요'}
+      // 라벨을 주면 자식 Text(득표 수)가 낭독되지 않는다. 개수를 라벨에 넣는다.
+      accessibilityLabel={`${isLike ? '좋아요' : '싫어요'} ${count}표`}
       accessibilityState={{ selected: active, disabled }}
       className={`h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border ${
         active ? activeClasses : 'border-surface-border bg-surface'
@@ -763,7 +764,7 @@ function VoteButton({
       <Ionicons
         name={isLike ? 'thumbs-up' : 'thumbs-down'}
         size={15}
-        color={active ? activeIcon : '#9CA3AF'}
+        color={active ? activeIcon : '#898F9A'}
       />
       <Text className={`text-sm font-semibold ${active ? activeText : 'text-ink-muted'}`}>
         {count}

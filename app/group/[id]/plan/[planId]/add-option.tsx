@@ -149,6 +149,7 @@ function PlaceOption({ planId, searchable }: { planId: string; searchable: boole
             placeholder="예) 집 앞 국밥집"
             maxLength={60}
             error={error}
+            accessibilityLabel="후보 이름"
           />
           <Field
             label="메모 (선택)"

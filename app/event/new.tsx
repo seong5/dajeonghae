@@ -208,6 +208,8 @@ function GroupChip({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
+      // h-10 은 40px 라 최소 터치 영역(44)에 4px 모자란다.
+      hitSlop={{ top: 2, bottom: 2 }}
       className={`h-10 justify-center rounded-full border px-4 ${
         active
           ? 'border-brand-500 bg-brand-500'

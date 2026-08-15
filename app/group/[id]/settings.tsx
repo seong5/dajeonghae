@@ -186,7 +186,14 @@ export default function GroupSettingsScreen() {
           title: isOwner ? '그룹 설정' : '그룹 정보',
           headerRight: isOwner
             ? () => (
-                <Pressable onPress={() => void handleSave()} disabled={!dirty || saving} hitSlop={12}>
+                <Pressable
+                  onPress={() => void handleSave()}
+                  disabled={!dirty || saving}
+                  accessibilityRole="button"
+                  accessibilityLabel="저장"
+                  accessibilityState={{ disabled: !dirty || saving, busy: saving }}
+                  hitSlop={12}
+                >
                   <Text
                     className={`text-sm font-semibold ${
                       dirty && !saving ? 'text-brand-600' : 'text-ink-subtle'
@@ -211,7 +218,15 @@ export default function GroupSettingsScreen() {
               <View className="flex-row items-center justify-between">
                 <Text className="text-sm font-semibold text-ink-muted">초대코드</Text>
                 {isOwner ? (
-                  <Pressable onPress={handleRotate} disabled={rotating} hitSlop={8}>
+                  <Pressable
+                    onPress={handleRotate}
+                    disabled={rotating}
+                    accessibilityRole="button"
+                    accessibilityLabel="초대코드 새로 만들기"
+                    accessibilityState={{ disabled: rotating, busy: rotating }}
+                    // 12px 글자라 hitSlop 8 로는 32px 뿐이다. 44 를 채운다.
+                    hitSlop={14}
+                  >
                     <Text className="text-xs font-semibold text-brand-600">
                       {rotating ? '만드는 중…' : '새로 만들기'}
                     </Text>
@@ -246,6 +261,8 @@ export default function GroupSettingsScreen() {
                 maxLength={30}
                 placeholder="예) 금요일 모임"
                 error={error}
+                // 라벨을 카운터와 한 줄에 두느라 Field 밖에 그려서 연결이 끊겼다.
+                accessibilityLabel="그룹 이름"
               />
             </View>
 
@@ -271,7 +288,7 @@ export default function GroupSettingsScreen() {
         )}
 
         <View className="gap-2.5">
-          <Text className="text-sm font-semibold text-ink">멤버 {list.length}명</Text>
+          <Text className="text-sm font-semibold text-ink" accessibilityRole="header">멤버 {list.length}명</Text>
 
           <View className="overflow-hidden rounded-2xl border border-surface-border bg-surface">
             {list.map((member, index) => (

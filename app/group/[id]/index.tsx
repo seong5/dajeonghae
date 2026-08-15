@@ -57,7 +57,7 @@ export default function GroupHomeScreen() {
         {/* 확정된 건 끝난 게 아니라 앞으로 다가올 약속이다. 그룹에 들어와 가장 먼저 궁금한 것. */}
         {resolved.length > 0 ? (
           <View className="gap-2">
-            <Text className="text-sm font-bold text-ink-muted">정해진 것</Text>
+            <Text className="text-sm font-bold text-ink-muted" accessibilityRole="header">정해진 것</Text>
             {resolved.map((plan) => (
               <PlanCard key={plan.id} plan={plan} onPress={() => openPlan(plan.id)} />
             ))}
@@ -80,7 +80,7 @@ export default function GroupHomeScreen() {
 
         {members && members.length > 0 ? (
           <View className="gap-2">
-            <Text className="text-sm font-bold text-ink-muted">멤버 {members.length}명</Text>
+            <Text className="text-sm font-bold text-ink-muted" accessibilityRole="header">멤버 {members.length}명</Text>
             <View className="flex-row flex-wrap gap-3">
               {members.map((member) => (
                 <View key={member.user_id} className="items-center gap-1" style={{ width: 56 }}>
@@ -105,7 +105,7 @@ export default function GroupHomeScreen() {
         ) : null}
 
         <View className="gap-2">
-          <Text className="text-sm font-bold text-ink-muted">정하는 중</Text>
+          <Text className="text-sm font-bold text-ink-muted" accessibilityRole="header">정하는 중</Text>
           {open.length === 0 ? (
             <EmptyState
               emoji="🤔"
@@ -121,7 +121,7 @@ export default function GroupHomeScreen() {
 
         {closed.length > 0 ? (
           <View className="gap-2">
-            <Text className="text-sm font-bold text-ink-muted">지난 것들</Text>
+            <Text className="text-sm font-bold text-ink-muted" accessibilityRole="header">지난 것들</Text>
             {closed.map((plan) => (
               <PlanCard key={plan.id} plan={plan} onPress={() => openPlan(plan.id)} />
             ))}

@@ -74,7 +74,7 @@ export default function ProfileScreen() {
 
   return (
     <Screen scroll>
-      <Text className="pb-1 text-display font-bold text-ink">마이페이지</Text>
+      <Text className="pb-1 text-display font-bold text-ink" accessibilityRole="header">마이페이지</Text>
 
       <View className="items-center gap-3.5 py-2">
         <Avatar nickname={profile?.nickname} uri={profile?.avatar_url} size="lg" />
@@ -89,6 +89,8 @@ export default function ProfileScreen() {
                   maxLength={20}
                   autoFocus
                   error={error}
+                  // 라벨도 placeholder 도 없으면 스크린리더에 이름 없는 입력칸이 된다.
+                  accessibilityLabel="이름"
                 />
               </View>
               <Button label="저장" loading={saving} onPress={() => void handleSave()} />
@@ -101,7 +103,10 @@ export default function ProfileScreen() {
                   setNickname(profile?.nickname ?? '');
                   setError(null);
                 }}
-                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="이름 바꾸기 취소"
+                // 12px 글자라 hitSlop 8 로는 32px 뿐이다.
+                hitSlop={14}
               >
                 <Text className="text-xs text-ink-muted">취소</Text>
               </Pressable>
@@ -121,7 +126,7 @@ export default function ProfileScreen() {
               className="flex-row items-center gap-2"
             >
               <Text className="text-xl font-bold text-ink">{profile?.nickname ?? '친구'}</Text>
-              <Ionicons name="create-outline" size={17} color="#9CA3AF" />
+              <Ionicons name="create-outline" size={17} color="#898F9A" />
             </Pressable>
 
             {email ? <Text className="text-[13px] text-ink-subtle">{email}</Text> : null}
@@ -148,7 +153,7 @@ export default function ProfileScreen() {
         <Card>
           <View className="gap-2">
             <View className="flex-row items-center gap-2">
-              <Ionicons name="flask-outline" size={18} color="#9CA3AF" />
+              <Ionicons name="flask-outline" size={18} color="#898F9A" />
               <Text className="text-base font-semibold text-ink">개발용 목업 데이터</Text>
             </View>
 
@@ -197,7 +202,7 @@ function NotificationStatus({ available, reason }: { available: boolean; reason?
       <Card>
         <View className="flex-row items-center gap-3.5">
           <View className="h-10 w-10 items-center justify-center rounded-xl bg-accent-100">
-            <Ionicons name="notifications-outline" size={19} color="#12876F" />
+            <Ionicons name="notifications-outline" size={19} color="#118069" />
           </View>
           <View className="flex-1 gap-0.5">
             <Text className="text-[15px] font-semibold text-ink">알림 받는 중</Text>
@@ -251,7 +256,7 @@ function MenuRow({
       <Text className={`flex-1 text-[15px] ${disabled ? 'text-ink-subtle' : 'text-ink'}`}>
         {label}
       </Text>
-      <Ionicons name="chevron-forward" size={17} color="#9CA3AF" />
+      <Ionicons name="chevron-forward" size={17} color="#898F9A" />
     </Pressable>
   );
 }

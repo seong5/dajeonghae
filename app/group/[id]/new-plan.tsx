@@ -144,14 +144,21 @@ export default function NewPlanScreen() {
       }
     >
       <View className="gap-2">
-        <Text className="text-sm font-semibold text-ink">무엇을 정할까요?</Text>
-        <View className="flex-row flex-wrap gap-2">
+        <Text className="text-sm font-semibold text-ink" accessibilityRole="header">
+          무엇을 정할까요?
+        </Text>
+        <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup">
           {KINDS.map((item) => {
             const active = item.kind === kind;
             return (
               <Pressable
                 key={item.kind}
                 onPress={() => setKind(item.kind)}
+                accessibilityRole="radio"
+                // 선택을 테두리·배경·글자색으로만 나타내면 스크린리더가 알 수 없다.
+                accessibilityState={{ selected: active }}
+                // py-2.5 로는 40px 라 최소 터치 영역(44)에 4px 모자란다.
+                hitSlop={{ top: 2, bottom: 2 }}
                 className={`flex-row items-center gap-1.5 rounded-xl border px-3 py-2.5 ${
                   active
                     ? 'border-brand-400 bg-brand-50'
@@ -218,7 +225,7 @@ export default function NewPlanScreen() {
               key={date.getTime()}
               className="h-12 flex-row items-center gap-2 rounded-xl border border-surface-border bg-surface px-4"
             >
-              <Ionicons name="time-outline" size={17} color="#9CA3AF" />
+              <Ionicons name="time-outline" size={17} color="#898F9A" />
               <Text className="flex-1 text-base text-ink" numberOfLines={1}>
                 {formatDateTime(date)}
               </Text>
@@ -228,7 +235,7 @@ export default function NewPlanScreen() {
                 accessibilityLabel={`${formatDateTime(date)} 빼기`}
                 hitSlop={14}
               >
-                <Ionicons name="close" size={17} color="#9CA3AF" />
+                <Ionicons name="close" size={17} color="#898F9A" />
               </Pressable>
             </View>
           ))}
