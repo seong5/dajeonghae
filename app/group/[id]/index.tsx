@@ -183,7 +183,7 @@ export default function GroupHomeScreen() {
 
       <View className="absolute bottom-6 left-5 right-5">
         <Button
-          label="정하기 만들기"
+          label="새로 정하기"
           size="lg"
           onPress={() =>
             router.push({ pathname: '/group/[id]/new-plan', params: { id: groupId } })

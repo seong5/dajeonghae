@@ -163,7 +163,7 @@ export default function PlanDetailScreen() {
         onPress: () => void handleCancelPlan(),
         confirm: {
           title: '이 정하기를 취소할까요?',
-          description: '투표가 멈추고 되돌릴 수 없어요.',
+          description: '정하기가 멈추고 되돌릴 수 없어요.',
           confirmLabel: '취소하기',
         },
       });
@@ -377,7 +377,7 @@ function describeBanner(
         icon: 'time-outline',
         iconColor: '#B9351A',
         titleColor: 'text-brand-700',
-        title: '투표 중',
+        title: '정하는 중',
         description: `${left}${meeting}`,
       };
     }

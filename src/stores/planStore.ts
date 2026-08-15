@@ -12,7 +12,11 @@ import type {
 } from '@/types/database';
 
 // ============================================================
-// 투표(= "정하기") 상태.
+// 정하기 상태.
+//
+// 사용자에게는 "정하기" 로만 부릅니다 — 좋아요/싫어요는 정하는 *수단*이고,
+// 확정 경로 셋 중 둘(싫어요 최소 자동확정 · 방장의 동점 선택)은 투표가 아니기 때문입니다.
+// "투표" 라는 말은 표를 누르는 행위를 가리킬 때만 씁니다.
 //
 // 후보/집계/내 표를 따로 읽어 와서 화면용으로 합칩니다.
 // 실시간 갱신은 useRealtimePlan 훅이 fetchPlanDetail 을 다시 부르는 방식입니다.
@@ -75,6 +79,8 @@ interface PlanState {
 
   fetchPlanDetail: (planId: string) => Promise<void>;
   addOption: (input: AddOptionInput) => Promise<void>;
+  /** 여러 후보를 한 번에. 정하기를 만들면서 후보를 미리 담을 때 쓴다. */
+  addOptions: (planId: string, inputs: AddOptionInput[]) => Promise<void>;
   removeOption: (planId: string, optionId: string) => Promise<void>;
 
   vote: (planId: string, optionId: string, value: VoteValue) => Promise<void>;
@@ -101,7 +107,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       .eq('group_id', groupId)
       .order('closes_at', { ascending: false });
 
-    if (error) throw new Error('투표를 불러오지 못했어요');
+    if (error) throw new Error('정하기를 불러오지 못했어요');
 
     set((state) => ({ plansByGroup: { ...state.plansByGroup, [groupId]: data ?? [] } }));
   },
@@ -131,7 +137,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       .select()
       .single();
 
-    if (error) throw new Error('투표를 만들지 못했어요');
+    if (error) throw new Error('정하기를 만들지 못했어요');
 
     await get().fetchPlans(input.groupId);
     return data;
@@ -143,7 +149,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       .update({ status: 'cancelled' })
       .eq('id', planId);
 
-    if (error) throw new Error('투표를 취소하지 못했어요');
+    if (error) throw new Error('정하기를 취소하지 못했어요');
     await get().fetchPlans(groupId);
   },
 
@@ -183,7 +189,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
           : Promise.resolve({ data: [], error: null } as const),
       ]);
 
-      if (planResult.error) throw new Error('투표를 불러오지 못했어요');
+      if (planResult.error) throw new Error('정하기를 불러오지 못했어요');
       if (optionsResult.error) throw new Error('후보를 불러오지 못했어요');
 
       const countsByOption = new Map(
@@ -220,32 +226,26 @@ export const usePlanStore = create<PlanState>((set, get) => ({
   },
 
   addOption: async (input) => {
-    const { data: auth } = await supabase.auth.getUser();
-    const userId = auth.user?.id;
-    if (!userId) throw new Error('로그인이 필요해요');
+    const userId = await requireUserId();
 
-    const title = input.title.trim();
-    if (!title) throw new Error('후보 이름을 적어 주세요');
-    if (title.length > 60) throw new Error('후보 이름은 60자까지 쓸 수 있어요');
-
-    const { error } = await supabase.from('options').insert({
-      plan_id: input.planId,
-      title,
-      memo: input.memo?.trim() || null,
-      created_by: userId,
-      starts_at: input.startsAt ? input.startsAt.toISOString() : null,
-      ends_at: input.endsAt ? input.endsAt.toISOString() : null,
-      ...(input.place ?? {}),
-    });
-
-    if (error) {
-      // 같은 plan 에 같은 장소를 두 번 올리면 유니크 인덱스에 걸린다.
-      if (error.code === '23505') throw new Error('이미 올라온 후보예요');
-      // RLS 가 막았다면 대개 마감된 투표다.
-      throw new Error('후보를 등록하지 못했어요. 이미 마감된 투표일 수 있어요.');
-    }
+    const { error } = await supabase.from('options').insert(toOptionRow(userId, input));
+    if (error) throw optionInsertError(error);
 
     await get().fetchPlanDetail(input.planId);
+  },
+
+  addOptions: async (planId, inputs) => {
+    if (inputs.length === 0) return;
+    const userId = await requireUserId();
+
+    // 한 번에 넣고 한 번만 다시 읽는다. 건별로 addOption 을 부르면 왕복이 개수의 두 배가 된다.
+    const { error } = await supabase
+      .from('options')
+      .insert(inputs.map((input) => toOptionRow(userId, { ...input, planId })));
+
+    if (error) throw optionInsertError(error);
+
+    await get().fetchPlanDetail(planId);
   },
 
   removeOption: async (planId, optionId) => {
@@ -306,7 +306,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
         },
       }));
       await get().fetchPlanDetail(planId);
-      throw new Error('투표하지 못했어요. 이미 마감된 투표일 수 있어요.');
+      throw new Error('투표하지 못했어요. 이미 마감됐을 수 있어요.');
     }
   },
 
@@ -322,6 +322,37 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     await get().fetchPlanDetail(planId);
   },
 }));
+
+async function requireUserId(): Promise<string> {
+  const { data: auth } = await supabase.auth.getUser();
+  const userId = auth.user?.id;
+  if (!userId) throw new Error('로그인이 필요해요');
+  return userId;
+}
+
+/** 후보 한 건을 options 행으로. 단건과 배치가 같은 모양을 쓰도록 한곳에 둔다. */
+function toOptionRow(userId: string, input: AddOptionInput) {
+  const title = input.title.trim();
+  if (!title) throw new Error('후보 이름을 적어 주세요');
+  if (title.length > 60) throw new Error('후보 이름은 60자까지 쓸 수 있어요');
+
+  return {
+    plan_id: input.planId,
+    title,
+    memo: input.memo?.trim() || null,
+    created_by: userId,
+    starts_at: input.startsAt ? input.startsAt.toISOString() : null,
+    ends_at: input.endsAt ? input.endsAt.toISOString() : null,
+    ...(input.place ?? {}),
+  };
+}
+
+function optionInsertError(error: { code?: string }): Error {
+  // 같은 plan 에 같은 장소를 두 번 올리면 유니크 인덱스에 걸린다.
+  if (error.code === '23505') return new Error('이미 올라온 후보예요');
+  // RLS 가 막았다면 대개 마감된 투표다.
+  return new Error('후보를 등록하지 못했어요. 이미 마감된 정하기일 수 있어요.');
+}
 
 /** 낙관적 업데이트용 — 내 표만 바꾸고 집계를 손으로 맞춘다. */
 function applyVote(option: PlanOptionWithStats, nextVote: VoteValue | null): PlanOptionWithStats {

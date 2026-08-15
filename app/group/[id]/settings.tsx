@@ -99,7 +99,7 @@ export default function GroupSettingsScreen() {
   const handleDelete = () => {
     Alert.alert(
       '그룹을 삭제할까요?',
-      '투표·후보·일정이 전부 사라지고 되돌릴 수 없어요.',
+      '정하기·후보·일정이 전부 사라지고 되돌릴 수 없어요.',
       [
         { text: '취소', style: 'cancel' },
         {
