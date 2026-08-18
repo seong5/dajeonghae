@@ -56,7 +56,12 @@ export default function MyGroupsScreen() {
           <Text className="pb-3 text-[17px] leading-6 text-ink-muted">
             {profile?.nickname ? `${profile.nickname}님,\n` : ''}
             {greetingLead()},{' '}
-            <Text className="font-semibold text-brand-600">다정해요</Text>
+            {/* 로고와 같은 규칙 — 가운데 「정」만 코랄, 나머지는 먹색.
+                로고색(brand-500)은 이 크기에서 대비 3.06:1 로 AA 미달이라 brand-600 을 쓴다.
+                (로고는 20px 굵은 글씨라 "큰 글씨" 예외 3:1 을 받는다) */}
+            <Text className="font-semibold text-ink">
+              다<Text className="text-brand-600">정</Text>해요
+            </Text>
           </Text>
         }
         ListEmptyComponent={
