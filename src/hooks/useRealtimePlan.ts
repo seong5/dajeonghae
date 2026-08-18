@@ -15,6 +15,20 @@ import { usePlanStore } from '@/stores/planStore';
 /** 짧은 시간에 이벤트가 몰려도 재조회는 한 번만 하도록 묶는 간격(ms) */
 const REFETCH_DEBOUNCE_MS = 200;
 
+/**
+ * 채널 이름에 붙일 일련번호.
+ *
+ * supabase-js 는 같은 이름의 채널이 아직 살아 있으면 새로 만들지 않고 그 채널을 돌려줍니다.
+ * 이름이 겹치면 두 가지로 망가집니다:
+ *   - 같은 정하기 화면이 동시에 두 장이면(같은 라우트가 두 번 push) 뒤에 온 쪽이 이미
+ *     subscribe 된 채널에 콜백을 걸다 에러를 던집니다.
+ *   - 정리(removeChannel)는 서버 왕복이 끝나야 완료되므로, cleanup 직후 다시 구독하면
+ *     (Fast Refresh 등) 나가는 중인 채널을 받아 와 에러도 없이 구독만 조용히 사라집니다.
+ * 게다가 채널을 나눠 쓰면 한쪽이 화면을 닫을 때 다른 쪽 구독까지 끊깁니다.
+ * 이름을 매번 다르게 해서 아예 겹치지 않게 합니다. 자세한 내용은 TROUBLESHOOTING.md 사례 1.
+ */
+let channelSeq = 0;
+
 export function useRealtimePlan(planId: string | undefined) {
   const fetchPlanDetail = usePlanStore((state) => state.fetchPlanDetail);
 
@@ -34,7 +48,7 @@ export function useRealtimePlan(planId: string | undefined) {
     };
 
     const channel = supabase
-      .channel(`plan:${planId}`)
+      .channel(`plan:${planId}:${(channelSeq += 1)}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'options', filter: `plan_id=eq.${planId}` },

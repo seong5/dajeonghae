@@ -131,3 +131,31 @@ export function stopSessionAutoRefresh() {
   appStateSubscription = null;
   supabase.auth.stopAutoRefresh();
 }
+
+// ============================================================
+// 시계 어긋남 재시도
+//
+// PostgREST 는 토큰의 iat 를 오차 허용 없이 검사합니다. Auth 가 토큰에 발급 시각을
+// 찍는 순간과 PostgREST 가 그것을 검사하는 순간의 시계가 수백 ms 어긋나면,
+// 갓 발급된 토큰이 그 짧은 동안 "미래에 발급된 토큰"(PGRST303 · JWT issued at future)
+// 으로 거부됩니다. 로그인·토큰 갱신 직후 첫 요청만 간헐적으로 걸립니다.
+// 초 경계를 넘길 만큼만 쉬었다가 한 번 더 보내면 지나갑니다.
+//
+// 지금은 authStore.refreshProfile 만 씁니다. 로그인 직후 함께 나가는 다른 조회
+// (groupStore.fetchGroups · notificationStore 등)에서도 같은 401 이 보이면
+// 그 호출을 이 헬퍼로 감싸면 됩니다.
+// ============================================================
+
+const CLOCK_SKEW_CODE = 'PGRST303';
+const CLOCK_SKEW_RETRY_MS = 1200;
+
+/** run 은 매번 새 쿼리 빌더를 만들어 돌려줘야 한다 (빌더는 한 번만 await 할 수 있다). */
+export async function retryOnClockSkew<T extends { error: { code: string } | null }>(
+  run: () => PromiseLike<T>,
+): Promise<T> {
+  const first = await run();
+  if (first.error?.code !== CLOCK_SKEW_CODE) return first;
+
+  await new Promise((resolve) => setTimeout(resolve, CLOCK_SKEW_RETRY_MS));
+  return run();
+}
