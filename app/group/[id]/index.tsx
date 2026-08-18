@@ -57,7 +57,7 @@ export default function GroupHomeScreen() {
         {/* 확정된 건 끝난 게 아니라 앞으로 다가올 약속이다. 그룹에 들어와 가장 먼저 궁금한 것. */}
         {resolved.length > 0 ? (
           <View className="gap-2">
-            <Text className="text-sm font-bold text-ink-muted" accessibilityRole="header">정해진 것</Text>
+            <Text className="text-sm font-bold text-ink-muted" accessibilityRole="header">곧 만나요</Text>
             {resolved.map((plan) => (
               <PlanCard key={plan.id} plan={plan} onPress={() => openPlan(plan.id)} />
             ))}
@@ -105,7 +105,7 @@ export default function GroupHomeScreen() {
         ) : null}
 
         <View className="gap-2">
-          <Text className="text-sm font-bold text-ink-muted" accessibilityRole="header">정하는 중</Text>
+          <Text className="text-sm font-bold text-ink-muted" accessibilityRole="header">고르는 중</Text>
           {open.length === 0 ? (
             <EmptyState
               emoji="🤔"
@@ -217,7 +217,9 @@ function ResolvedCard({ plan, onPress }: { plan: PlanSummary; onPress: () => voi
 }
 
 function splitPlans(plans: PlanSummary[]) {
-  // tie 는 아직 안 끝난 상태다. 방장이 골라야 하므로 "정하는 중" 에 남겨 둔다.
+  // tie 는 아직 안 끝난 상태다. 방장이 골라야 하므로 "고르는 중" 에 남겨 둔다.
+  // 머리글이 "투표 중" 이 아니라 "고르는 중" 인 이유이기도 하다 — 동점은 표를 누르는
+  // 단계가 아니라 방장이 고르는 단계다.
   // resolved 를 따로 세우는 이유: 확정은 결과가 있는 것이고 no_winner·cancelled 는 아무 일도
   // 일어나지 않은 것이다. 한 통에 넣으면 다가올 약속이 취소된 것들 사이에 묻힌다.
   return {
