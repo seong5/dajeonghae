@@ -24,6 +24,7 @@ export default function ProfileScreen() {
   const email = useAuthStore((state) => state.session?.user.email);
   const myId = useAuthStore((state) => state.session?.user.id);
   const signOut = useAuthStore((state) => state.signOut);
+  const deleteAccount = useAuthStore((state) => state.deleteAccount);
   const updateNickname = useAuthStore((state) => state.updateNickname);
 
   const [editing, setEditing] = useState(false);
@@ -31,6 +32,7 @@ export default function ProfileScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fixturesOn, setFixturesOn] = useState(fixtureMode.enabled);
+  const [deleting, setDeleting] = useState(false);
   const resetOnboarding = useOnboardingStore((state) => state.reset);
 
   const push = describePushAvailability();
@@ -54,6 +56,50 @@ export default function ProfileScreen() {
       { text: '취소', style: 'cancel' },
       { text: '로그아웃', style: 'destructive', onPress: () => void signOut() },
     ]);
+  };
+
+  // 되돌릴 수 없어서 두 번 묻는다. 첫 번째는 "정말?", 두 번째에서 무엇이 지워지고
+  // 무엇이 남는지 구체적으로 알려 준다 — 모임이 사라지는 줄 알고 망설이는 게
+  // 가장 흔한 오해라서다.
+  const confirmDeleteAccount = () => {
+    if (fixtureMode.enabled) {
+      // 목업은 읽기 전용인데 이 호출만은 진짜 계정을 지운다.
+      Alert.alert('목업 모드예요', '회원 탈퇴는 목업을 끈 뒤에 해 주세요.');
+      return;
+    }
+
+    Alert.alert('정말 탈퇴할까요?', '계정과 프로필이 지워지고 되돌릴 수 없어요.', [
+      { text: '취소', style: 'cancel' },
+      { text: '계속', style: 'destructive', onPress: showDeleteDetail },
+    ]);
+  };
+
+  const showDeleteDetail = () => {
+    Alert.alert(
+      '탈퇴하면 이렇게 돼요',
+      '· 계정·프로필·알림 기록과 내가 누른 표가 지워져요\n' +
+        '· 내 개인 일정도 지워져요\n' +
+        '· 모임과 정하기는 남고, 만든 사람만 「알 수 없음」이 돼요\n' +
+        '· 방장인 모임은 가장 먼저 들어온 분에게 넘어가요\n' +
+        '· 나 혼자인 모임은 함께 사라져요',
+      [
+        { text: '취소', style: 'cancel' },
+        { text: '탈퇴하기', style: 'destructive', onPress: () => void runDeleteAccount() },
+      ],
+    );
+  };
+
+  const runDeleteAccount = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await deleteAccount();
+      // 성공하면 status 가 signedOut 이 되어 로그인 화면으로 넘어간다.
+      // 이 화면은 곧 언마운트되므로 따로 안내를 띄우지 않는다.
+    } catch (caught) {
+      setDeleting(false);
+      Alert.alert('탈퇴하지 못했어요', caught instanceof Error ? caught.message : '잠시 후 다시 시도해 주세요.');
+    }
   };
 
   // 목업을 켜고 끈 뒤엔 이미 떠 있는 화면들도 새로 읽어야 바로 반영된다.
@@ -145,6 +191,12 @@ export default function ProfileScreen() {
         <MenuRow
           label="약관 및 정책"
           onPress={POLICY_URL ? () => void Linking.openURL(POLICY_URL) : undefined}
+          last={false}
+        />
+        <MenuRow
+          label={deleting ? '탈퇴하는 중…' : '회원 탈퇴'}
+          onPress={deleting ? undefined : confirmDeleteAccount}
+          destructive
           last
         />
       </View>
@@ -236,10 +288,13 @@ function MenuRow({
   label,
   onPress,
   last,
+  destructive = false,
 }: {
   label: string;
   onPress?: () => void;
   last: boolean;
+  /** 되돌릴 수 없는 동작. 평범한 메뉴와 섞여 잘못 눌리지 않게 색으로 구분한다. */
+  destructive?: boolean;
 }) {
   const disabled = !onPress;
 
@@ -253,7 +308,11 @@ function MenuRow({
         last ? '' : 'border-b border-surface-border'
       } ${disabled ? '' : 'active:bg-surface-sunken'}`}
     >
-      <Text className={`flex-1 text-[15px] ${disabled ? 'text-ink-subtle' : 'text-ink'}`}>
+      <Text
+        className={`flex-1 text-[15px] ${
+          disabled ? 'text-ink-subtle' : destructive ? 'text-brand-600' : 'text-ink'
+        }`}
+      >
         {label}
       </Text>
       <Ionicons name="chevron-forward" size={17} color="#898F9A" />

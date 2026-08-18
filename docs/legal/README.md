@@ -56,10 +56,10 @@ Notion 페이지 두 개는 만들어 두었지만 **아직 웹에 게시하지 
   초안은 "카카오로 가입" 을 이미 있는 것처럼 적었습니다.
   출시 시점에 카카오 로그인을 열지 않는다면 해당 행을 지우세요
   (`privacy.md` 1-1 표, 4장 위탁 표의 카카오 행).
-- **회원 탈퇴** — 아직 앱에 기능이 없습니다.
-  `privacy.md` 5장과 `terms.md` 제12조가 탈퇴 동작을 구체적으로 약속하고 있으므로,
-  **탈퇴 기능을 붙이기 전에는 이 문서를 발행하면 안 됩니다.**
-  두 문서와 실제 동작이 어긋나면 그 자체가 문제가 됩니다.
+> **회원 탈퇴는 해결됐습니다** (2026-08-18). 「마이」 탭에 기능이 붙었고
+> (`20260818071220_delete_account.sql` · `authStore.deleteAccount`),
+> `privacy.md` 5장과 `terms.md` 제12조를 실제 동작에 맞춰 고쳤습니다.
+> 이제 발행을 막는 것은 `TODO(운영자)` 뿐입니다.
 
 ## 문서와 코드가 어긋나면 안 되는 지점
 
@@ -73,9 +73,13 @@ Notion 페이지 두 개는 만들어 두었지만 **아직 웹에 게시하지 
 | 알림은 3종 + 동점 안내 | `notification_queue.kind` 체크 제약 |
 | 확정 규칙 3갈래 | `supabase/migrations/20260811054759_resolution.sql` |
 | 위치 · 광고 식별자 미수집 | `package.json` 에 `expo-location` · 분석 SDK 없음, `app.json` 에 권한 문구 없음 |
-| 탈퇴 시 삭제/유지 목록 | 스키마의 `on delete` 동작 |
+| 탈퇴 시 삭제/유지 목록 | `supabase/migrations/20260818071220_delete_account.sql` |
 
-**마지막 항목에 주의가 필요합니다.** 현재 `groups.created_by` 가 `on delete cascade` 라,
-방장을 넘긴 뒤 탈퇴해도 그 모임이 통째로 사라집니다.
-문서는 "내가 만든 모임은 남는다" 고 적혀 있으므로,
-탈퇴 기능을 만들 때 이 외래키를 `on delete set null` 로 바꿔야 문서와 맞습니다.
+**마지막 항목이 가장 깨지기 쉽습니다.** 문서가 "모임 · 정하기 · 후보 · 모임 일정은
+남고 만든 사람만 「알 수 없음」이 된다" 고 약속하는 근거는 네 외래키가 전부
+`on delete set null` 이라는 것뿐입니다 — `groups.created_by` ·
+`decision_plans.created_by` · `options.created_by` · `events.owner_id`.
+(원래는 넷 다 `on delete cascade` 여서 탈퇴하면 모임이 통째로 사라졌습니다.)
+**하나라도 `cascade` 로 되돌리면 문서가 거짓말이 됩니다.**
+
+방장 자동 이양과 "혼자인 모임은 함께 삭제" 는 `public.delete_account()` 안에 있습니다.

@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import type { Session } from '@supabase/supabase-js';
 
 import { env } from '@/lib/env';
-import { startSessionAutoRefresh, supabase } from '@/lib/supabase';
+import { retryOnClockSkew, startSessionAutoRefresh, supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
 // ============================================================
@@ -34,6 +34,8 @@ interface AuthState {
   signUpWithEmail: (email: string, password: string, nickname: string) => Promise<void>;
   signInWithKakao: () => Promise<void>;
   signOut: () => Promise<void>;
+  /** 회원 탈퇴. 되돌릴 수 없고, 끝나면 자동으로 로그아웃된다. */
+  deleteAccount: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   updateNickname: (nickname: string) => Promise<void>;
 }
@@ -53,21 +55,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     startSessionAutoRefresh();
 
+    // 여기서는 status 만 정합니다. 프로필은 아래 리스너 한 곳에서만 읽어요 —
+    // 두 곳에서 부르면 같은 프로필을 같은 순간에 여러 번 읽게 됩니다.
+    // (구독을 걸면 INITIAL_SESSION 이 곧바로 오므로 초기 조회가 빠지지 않습니다.)
     supabase.auth.getSession().then(({ data }) => {
       set({
         session: data.session,
         status: data.session ? 'signedIn' : 'signedOut',
       });
-      if (data.session) void get().refreshProfile();
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       set({
         session,
         status: session ? 'signedIn' : 'signedOut',
         profile: session ? get().profile : null,
       });
-      if (session) void get().refreshProfile();
+
+      if (!session) return;
+      // 토큰만 갱신됐을 뿐 사용자는 그대로다. 이미 읽어 둔 프로필을 다시 읽지 않는다.
+      if (event === 'TOKEN_REFRESHED' && get().profile) return;
+      // supabase-js 는 이 콜백 안에서 다른 supabase 호출을 하지 말라고 안내한다
+      // (Auth 내부 락을 잡은 채 실행되어 교착이 날 수 있다). 다음 틱으로 미룬다.
+      setTimeout(() => void get().refreshProfile(), 0);
     });
 
     return () => listener.subscription.unsubscribe();
@@ -155,18 +165,36 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ session: null, profile: null, status: 'signedOut' });
   },
 
+  deleteAccount: async () => {
+    if (!get().session) throw new Error('로그인이 필요해요');
+
+    // 무엇이 지워지고 무엇이 남는지는 전부 서버가 정합니다
+    // (20260818071220_delete_account.sql). 방장 자동 이양과 혼자인 모임 삭제까지
+    // 한 트랜잭션이라, 앱이 순서를 흉내 내면 중간에 끊겼을 때 어긋납니다.
+    const { error } = await supabase.rpc('delete_account');
+    if (error) {
+      console.warn('탈퇴하지 못했어요', error.code, error.message);
+      throw new Error('탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+
+    // 계정 행이 사라져도 이미 발급된 JWT 는 만료(약 1시간) 전까지 형식상 유효합니다.
+    // 여기서 세션을 끊지 않으면 프로필 없는 좀비 상태로 남습니다.
+    // status 가 signedOut 이 되면 app/_layout.tsx 의 Stack.Protected 가
+    // 알아서 로그인 화면으로 보냅니다.
+    await supabase.auth.signOut();
+    set({ session: null, profile: null, status: 'signedOut' });
+  },
+
   refreshProfile: async () => {
     const userId = get().session?.user.id;
     if (!userId) return;
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle();
+    const { data, error } = await retryOnClockSkew(() =>
+      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+    );
 
     if (error) {
-      console.warn('프로필을 불러오지 못했어요', error.message);
+      console.warn('프로필을 불러오지 못했어요', error.code, error.message);
       return;
     }
     set({ profile: data });

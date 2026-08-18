@@ -5,6 +5,12 @@
 // 9개 테이블의 컬럼명·개수·nullable 이 전부 일치함을 확인했습니다.
 // 마이그레이션을 고치면 여기도 같이 고쳐 주세요.
 //
+// 2026-08-18 회원 탈퇴(20260818071220_delete_account.sql)로 네 컬럼이 nullable 이
+// 됐습니다 — groups.created_by · decision_plans.created_by · options.created_by ·
+// events.owner_id. 사람이 탈퇴해도 모임의 기록은 남기려고 on delete set null 로
+// 바꾼 것입니다. Row 만 `| null` 이고 Insert/Update 는 필수로 두었습니다.
+// 앱이 일부러 주인 없는 행을 만들 일은 없기 때문입니다.
+//
 // 다시 생성하려면:
 //   supabase gen types typescript --linked > src/types/database.ts
 //
@@ -62,7 +68,8 @@ export type Database = {
           description: string | null;
           invite_code: string;
           plan: GroupPlan;
-          created_by: string;
+          /** 만든 사람이 탈퇴하면 null (= 「알 수 없음」). Insert 에서는 여전히 필수. */
+          created_by: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -147,7 +154,8 @@ export type Database = {
           duration_minutes: number;
           confirmed_option_id: string | null;
           resolved_at: string | null;
-          created_by: string;
+          /** 만든 사람이 탈퇴하면 null. */
+          created_by: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -225,7 +233,8 @@ export type Database = {
           lng: number | null;
           starts_at: string | null;
           ends_at: string | null;
-          created_by: string;
+          /** 올린 사람이 탈퇴하면 null. */
+          created_by: string | null;
           created_at: string;
         };
         Insert: {
@@ -334,7 +343,8 @@ export type Database = {
         Row: {
           id: string;
           group_id: string | null;
-          owner_id: string;
+          /** 주인이 탈퇴하면 null. 개인 일정은 탈퇴 시 지워지므로 그룹 일정에서만 생긴다. */
+          owner_id: string | null;
           title: string;
           memo: string | null;
           location_name: string | null;
@@ -560,6 +570,10 @@ export type Database = {
       };
       transfer_group_ownership: {
         Args: { p_group_id: string; p_to_user_id: string };
+        Returns: undefined;
+      };
+      delete_account: {
+        Args: Record<string, never>;
         Returns: undefined;
       };
     };
