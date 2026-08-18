@@ -123,6 +123,28 @@ export function formatRelativePast(value: string | Date): string {
   return formatDay(date);
 }
 
+/**
+ * 홈 인사의 앞부분. 뒤에 ", 다정해요" 가 붙어 한 문장이 된다.
+ *
+ * 태그라인("언제, 어디서 만날지, 다정해요")의 골격은 그대로 두고 앞부분만
+ * 시간대로 바꾼다. 로그인 화면에는 원문이 남아 있어 브랜드 문장은 지켜진다.
+ *
+ * 경계는 "이상 ~ 미만" 이다 — 11:00 은 점심, 17:00 은 저녁.
+ * 기기 로컬 시각을 쓰고 서버는 개입하지 않는다.
+ *
+ * now 를 인자로 받는 이유: 이 저장소엔 테스트 러너가 없어서, 고정 시각을 넣어
+ * 네 구간을 눈으로 훑는 것이 유일한 검증 수단이다.
+ */
+export function greetingLead(now: Date = new Date()): string {
+  const hour = now.getHours();
+
+  if (hour >= 5 && hour < 11) return '오늘 뭐 할지';
+  if (hour >= 11 && hour < 17) return '점심 뭐 먹을지';
+  if (hour >= 17 && hour < 22) return '저녁 어디서 볼지';
+  // 22시 ~ 새벽 5시. 오늘을 정하기엔 늦었으니 내일을 묻는다.
+  return '내일 뭐 할지';
+}
+
 /** 마감이 30분 이내로 남았는지 — 화면에서 빨갛게 강조할 때 쓴다. */
 export function isClosingSoon(closesAt: string | Date): boolean {
   const minutes = differenceInMinutes(toDate(closesAt), new Date());

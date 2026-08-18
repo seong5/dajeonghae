@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, Text, View } from 'react-native';
 
 import { Button, Card, EmptyState, Loading, Screen } from '@/components/ui';
+import { greetingLead } from '@/lib/format';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore, type GroupSummary } from '@/stores/groupStore';
 import { useNotificationStore } from '@/stores/notificationStore';
@@ -49,10 +50,12 @@ export default function MyGroupsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F4603C" />
         }
         ListHeaderComponent={
-          // 로그인 화면(login.tsx)과 같은 태그라인·같은 강조를 쓴다. 두 화면이 같은 목소리로 말하도록.
+          // 로그인 화면(login.tsx)과 같은 골격·같은 강조를 쓰되, 앞부분만 시간대로 바꾼다.
+          // 로그인은 처음 만나는 브랜드 선언이라 태그라인 원문을 그대로 두고,
+          // 홈은 매일 보는 인사라 그날 그 시간에 할 법한 고민을 건넨다.
           <Text className="pb-3 text-[17px] leading-6 text-ink-muted">
             {profile?.nickname ? `${profile.nickname}님,\n` : ''}
-            언제, 어디서 만날지{' '}
+            {greetingLead()},{' '}
             <Text className="font-semibold text-brand-600">다정해요</Text>
           </Text>
         }
