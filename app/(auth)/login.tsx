@@ -60,9 +60,12 @@ export default function LoginScreen() {
             <Text className="text-display text-ink">다정해</Text>
             <Text className="text-base leading-6 text-ink-muted">
               언제, 어디서 만날지{' '}
-              {/* 홈 인사와 같은 규칙 — 로고처럼 「정」 한 글자만 코랄 */}
-              <Text className="font-semibold text-ink">
-                다<Text className="text-brand-600">정</Text>해요
+              {/* 홈 인사와 같은 규칙 — 앞 세 글자는 로고 그대로, 어미 「요」만 톤을 낮춘다 */}
+              <Text className="font-semibold">
+                <Text className="text-ink">다</Text>
+                <Text className="text-brand-500">정</Text>
+                <Text className="text-ink">해</Text>
+                <Text className="text-ink-muted">요</Text>
               </Text>
             </Text>
           </View>

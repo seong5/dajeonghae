@@ -56,11 +56,17 @@ export default function MyGroupsScreen() {
           <Text className="pb-3 text-[17px] leading-6 text-ink-muted">
             {profile?.nickname ? `${profile.nickname}님,\n` : ''}
             {greetingLead()},{' '}
-            {/* 로고와 같은 규칙 — 가운데 「정」만 코랄, 나머지는 먹색.
-                로고색(brand-500)은 이 크기에서 대비 3.06:1 로 AA 미달이라 brand-600 을 쓴다.
-                (로고는 20px 굵은 글씨라 "큰 글씨" 예외 3:1 을 받는다) */}
-            <Text className="font-semibold text-ink">
-              다<Text className="text-brand-600">정</Text>해요
+            {/* 앞 세 글자는 로고 그대로 — 다·해는 먹색, 정은 코랄(Wordmark 와 같은 brand-500).
+                어미 「요」만 문장 톤(ink-muted)으로 낮춰, 로고가 문장 안에 얹힌 것처럼 읽히게 한다.
+                brand-500 은 배경(#FFF9F6) 대비 3.06:1 로 본문 기준(4.5)에 못 미치지만,
+                브랜드 색을 로고와 어긋나게 두지 않기로 한 선택이다
+                (tailwind.config.js 의 brand-500 주석과 같은 판단). 한 글자짜리 장식이고
+                문장의 뜻은 나머지 글자로 읽힌다. */}
+            <Text className="font-semibold">
+              <Text className="text-ink">다</Text>
+              <Text className="text-brand-500">정</Text>
+              <Text className="text-ink">해</Text>
+              <Text className="text-ink-muted">요</Text>
             </Text>
           </Text>
         }
