@@ -231,6 +231,10 @@ export function buildFixtures(myId: string): Fixtures {
     ends_at: null,
     created_by: creator.id,
     created_at: iso(subDays(now, 1)),
+    // 목업은 화면 확인용이라 박제 여부를 흉내 낼 필요가 없다. 아래 likes/dislikes 를
+    // 그대로 쓰므로 null(=진행 중) 로 둔다. 실제로는 option_vote_counts 가 골라 준다.
+    final_likes: null,
+    final_dislikes: null,
     likes: stats.likes,
     dislikes: stats.dislikes,
     score: stats.likes - stats.dislikes,

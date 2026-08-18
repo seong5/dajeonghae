@@ -236,6 +236,14 @@ export type Database = {
           /** 올린 사람이 탈퇴하면 null. */
           created_by: string | null;
           created_at: string;
+          /**
+           * 정하기가 끝난 시점의 집계. 진행 중이면 null.
+           * 투표자가 탈퇴하면 votes 가 cascade 로 사라져 뒤늦게 숫자가 줄어들기 때문에
+           * 확정·무승부 시점에 박제한다. 읽을 때는 `option_vote_counts` 가 알아서
+           * 골라 주므로, 화면에서 이 컬럼을 직접 볼 일은 없다.
+           */
+          final_likes: number | null;
+          final_dislikes: number | null;
         };
         Insert: {
           id?: string;
