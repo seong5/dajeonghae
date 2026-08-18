@@ -1,3 +1,4 @@
+import { decode } from 'base64-arraybuffer';
 import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { create } from 'zustand';
@@ -38,6 +39,10 @@ interface AuthState {
   deleteAccount: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   updateNickname: (nickname: string) => Promise<void>;
+  /** 대표 이미지 등록. 피커가 준 base64 를 그대로 넘긴다. */
+  updateAvatar: (base64: string) => Promise<void>;
+  /** 대표 이미지 지우기. 이름 첫 글자 아바타로 돌아간다. */
+  removeAvatar: () => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -166,7 +171,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   deleteAccount: async () => {
-    if (!get().session) throw new Error('로그인이 필요해요');
+    const session = get().session;
+    if (!session) throw new Error('로그인이 필요해요');
+
+    // 프로필 사진은 **RPC 보다 먼저** 지웁니다.
+    // privacy.md 5장이 탈퇴 시 "프로필(닉네임 · 프로필 사진)" 을 바로 지운다고
+    // 약속하는데, 계정이 사라진 뒤에는 Storage 정책(본인 파일만 지운다)에 막혀
+    // 더 이상 지울 수 없습니다. 지울 수 있을 때 지웁니다.
+    // 실패해도 탈퇴는 계속 진행합니다 — 사진 한 장 때문에 탈퇴를 막을 수는 없습니다.
+    await removeAvatarFile(get().profile?.avatar_url).catch((caught) => {
+      console.warn('탈퇴 전 프로필 사진을 지우지 못했어요', caught);
+    });
 
     // 무엇이 지워지고 무엇이 남는지는 전부 서버가 정합니다
     // (20260818071220_delete_account.sql). 방장 자동 이양과 혼자인 모임 삭제까지
@@ -232,7 +247,108 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (error) throw new Error('이름을 바꾸지 못했어요');
     set({ profile: data });
   },
+
+  updateAvatar: async (base64) => {
+    const userId = get().session?.user.id;
+    if (!userId) throw new Error('로그인이 필요해요');
+
+    const previous = get().profile?.avatar_url ?? null;
+
+    // 경로 첫 칸이 uid 여야 Storage 정책을 통과합니다.
+    // 파일명은 추측할 수 없어야 합니다 — 공개 버킷이라 URL 을 아는 사람은
+    // 그룹과 무관하게 볼 수 있고, 경로가 유일한 방어선입니다.
+    const path = `${userId}/${randomFileName()}.jpg`;
+
+    const { error: uploadError } = await supabase.storage
+      .from(AVATAR_BUCKET)
+      .upload(path, decode(base64), { contentType: 'image/jpeg' });
+
+    if (uploadError) {
+      console.warn('사진을 올리지 못했어요', uploadError.message);
+      throw new Error('사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
+    }
+
+    const {
+      data: { publicUrl },
+    } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path);
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ avatar_url: publicUrl })
+      .eq('id', userId)
+      .select()
+      .single();
+
+    if (error) {
+      // 행 갱신에 실패했으면 방금 올린 파일은 아무도 가리키지 않는 쓰레기입니다.
+      await removeAvatarFile(publicUrl).catch(() => undefined);
+      throw new Error('사진을 저장하지 못했어요');
+    }
+
+    set({ profile: data });
+
+    // 옛 파일은 이제 아무도 안 씁니다. 안 지우면 바꿀 때마다 쌓입니다.
+    // 실패해도 사용자에게 알리지 않습니다 — 사진은 이미 바뀌었습니다.
+    await removeAvatarFile(previous).catch((caught) => {
+      console.warn('옛 프로필 사진을 지우지 못했어요', caught);
+    });
+  },
+
+  removeAvatar: async () => {
+    const userId = get().session?.user.id;
+    if (!userId) throw new Error('로그인이 필요해요');
+
+    const previous = get().profile?.avatar_url ?? null;
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ avatar_url: null })
+      .eq('id', userId)
+      .select()
+      .single();
+
+    if (error) throw new Error('사진을 지우지 못했어요');
+    set({ profile: data });
+
+    await removeAvatarFile(previous).catch((caught) => {
+      console.warn('프로필 사진 파일을 지우지 못했어요', caught);
+    });
+  },
 }));
+
+// ============================================================
+// 프로필 사진 보관함
+// ============================================================
+
+const AVATAR_BUCKET = 'avatars';
+
+/** 공개 URL 에서 이 버킷의 경로를 떼어낼 때 쓰는 표식 */
+const AVATAR_URL_MARK = `/storage/v1/object/public/${AVATAR_BUCKET}/`;
+
+function randomFileName(): string {
+  // 파일명이 추측 가능하면 공개 버킷에서 남의 사진을 찾아낼 수 있습니다.
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * 우리 버킷에 있는 사진이면 지운다.
+ *
+ * `avatar_url` 이 항상 우리 파일인 것은 아닙니다 — 카카오로 가입하면
+ * `handle_new_user()` 가 카카오 CDN 주소를 넣습니다. 그건 우리가 지울 수도 없고
+ * 지워서도 안 되므로, 우리 경로 표식이 있을 때만 손댑니다.
+ */
+async function removeAvatarFile(url: string | null | undefined): Promise<void> {
+  if (!url) return;
+
+  const at = url.indexOf(AVATAR_URL_MARK);
+  if (at < 0) return;
+
+  const path = url.slice(at + AVATAR_URL_MARK.length).split('?')[0];
+  if (!path) return;
+
+  const { error } = await supabase.storage.from(AVATAR_BUCKET).remove([path]);
+  if (error) throw new Error(error.message);
+}
 
 function requireConfigured() {
   if (!env.isConfigured) {

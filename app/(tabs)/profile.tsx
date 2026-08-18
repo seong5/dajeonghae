@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
 import { Alert, Linking, Pressable, Text, View } from 'react-native';
 
@@ -26,6 +27,8 @@ export default function ProfileScreen() {
   const signOut = useAuthStore((state) => state.signOut);
   const deleteAccount = useAuthStore((state) => state.deleteAccount);
   const updateNickname = useAuthStore((state) => state.updateNickname);
+  const updateAvatar = useAuthStore((state) => state.updateAvatar);
+  const removeAvatar = useAuthStore((state) => state.removeAvatar);
 
   const [editing, setEditing] = useState(false);
   const [nickname, setNickname] = useState(profile?.nickname ?? '');
@@ -33,6 +36,7 @@ export default function ProfileScreen() {
   const [error, setError] = useState<string | null>(null);
   const [fixturesOn, setFixturesOn] = useState(fixtureMode.enabled);
   const [deleting, setDeleting] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const resetOnboarding = useOnboardingStore((state) => state.reset);
 
   const push = describePushAvailability();
@@ -56,6 +60,96 @@ export default function ProfileScreen() {
       { text: '취소', style: 'cancel' },
       { text: '로그아웃', style: 'destructive', onPress: () => void signOut() },
     ]);
+  };
+
+  // ── 프로필 대표 이미지 ──────────────────────────────────
+  //
+  // 한 장이 모든 그룹에 똑같이 보인다. profiles.avatar_url 이 사용자당 컬럼
+  // 하나라 그룹별로 다르게 둘 수 없고, 그게 의도한 동작이다.
+  const pickAvatar = () => {
+    if (fixtureMode.enabled) {
+      // 목업은 읽기 전용인데 이 동작은 실제로 파일을 올린다.
+      Alert.alert('목업 모드예요', '사진 바꾸기는 목업을 끈 뒤에 해 주세요.');
+      return;
+    }
+
+    const actions: Parameters<typeof Alert.alert>[2] = [
+      { text: '앨범에서 고르기', onPress: () => void runPickAvatar('library') },
+      { text: '카메라로 찍기', onPress: () => void runPickAvatar('camera') },
+    ];
+
+    if (profile?.avatar_url) {
+      actions.push({ text: '사진 지우기', style: 'destructive', onPress: () => void runRemoveAvatar() });
+    }
+    actions.push({ text: '취소', style: 'cancel' });
+
+    Alert.alert('프로필 사진', '같은 모임에 있는 분들에게 이 사진이 보여요.', actions);
+  };
+
+  const runPickAvatar = async (from: 'library' | 'camera') => {
+    if (avatarBusy) return;
+
+    const permission =
+      from === 'camera'
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (!permission.granted) {
+      Alert.alert(
+        from === 'camera' ? '카메라를 쓸 수 없어요' : '사진에 접근할 수 없어요',
+        '기기 설정에서 권한을 켜 주세요.',
+        [
+          { text: '닫기', style: 'cancel' },
+          { text: '설정 열기', onPress: () => void Linking.openSettings() },
+        ],
+      );
+      return;
+    }
+
+    // base64 를 바로 받아 온다. RN 에서는 Blob 업로드가 미덥지 않아
+    // 스토어가 이걸 ArrayBuffer 로 바꿔 올린다.
+    // 정사각 크롭 + quality 0.5 로 리사이즈를 대신한다 (아바타엔 충분).
+    const options: ImagePicker.ImagePickerOptions = {
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.5,
+      base64: true,
+    };
+
+    const result =
+      from === 'camera'
+        ? await ImagePicker.launchCameraAsync(options)
+        : await ImagePicker.launchImageLibraryAsync(options);
+
+    if (result.canceled) return;
+
+    const base64 = result.assets[0]?.base64;
+    if (!base64) {
+      Alert.alert('앗', '사진을 읽지 못했어요. 다른 사진으로 해 볼까요?');
+      return;
+    }
+
+    setAvatarBusy(true);
+    try {
+      await updateAvatar(base64);
+    } catch (caught) {
+      Alert.alert('앗', caught instanceof Error ? caught.message : '사진을 바꾸지 못했어요');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const runRemoveAvatar = async () => {
+    if (avatarBusy) return;
+    setAvatarBusy(true);
+    try {
+      await removeAvatar();
+    } catch (caught) {
+      Alert.alert('앗', caught instanceof Error ? caught.message : '사진을 지우지 못했어요');
+    } finally {
+      setAvatarBusy(false);
+    }
   };
 
   // 되돌릴 수 없어서 두 번 묻는다. 첫 번째는 "정말?", 두 번째에서 무엇이 지워지고
@@ -123,7 +217,27 @@ export default function ProfileScreen() {
       <Text className="pb-1 text-display font-bold text-ink" accessibilityRole="header">마이페이지</Text>
 
       <View className="items-center gap-3.5 py-2">
-        <Avatar nickname={profile?.nickname} uri={profile?.avatar_url} size="lg" />
+        <Pressable
+          onPress={pickAvatar}
+          disabled={avatarBusy}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={profile?.avatar_url ? '프로필 사진 바꾸기' : '프로필 사진 등록하기'}
+          className="items-center gap-1.5"
+        >
+          <View>
+            <Avatar nickname={profile?.nickname} uri={profile?.avatar_url} size="lg" />
+
+            {/* 누를 수 있다는 걸 알려 주는 표식. 사진이 있으면 사진을 가리지 않게 모서리에 둔다. */}
+            <View className="absolute -bottom-0.5 -right-0.5 h-6 w-6 items-center justify-center rounded-full border-2 border-surface bg-brand-500">
+              <Ionicons name={avatarBusy ? 'ellipsis-horizontal' : 'camera'} size={12} color="#FFFFFF" />
+            </View>
+          </View>
+
+          <Text className="text-[12px] text-ink-subtle">
+            {avatarBusy ? '사진을 올리는 중…' : '눌러서 사진 바꾸기'}
+          </Text>
+        </Pressable>
 
         {editing ? (
           <View className="w-full gap-1.5">
