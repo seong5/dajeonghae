@@ -177,11 +177,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       throw new Error('탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요.');
     }
 
-    // 계정 행이 사라져도 이미 발급된 JWT 는 만료(약 1시간) 전까지 형식상 유효합니다.
-    // 여기서 세션을 끊지 않으면 프로필 없는 좀비 상태로 남습니다.
-    // status 가 signedOut 이 되면 app/_layout.tsx 의 Stack.Protected 가
-    // 알아서 로그인 화면으로 보냅니다.
-    await supabase.auth.signOut();
+    // ── 여기부터는 되돌릴 수 없습니다 ──
+    //
+    // 계정은 이미 지워졌습니다. 뒤따르는 정리가 실패해도 사용자에게 "실패했다" 고
+    // 말하면 안 됩니다. 그러면 다시 누를 텐데 이번엔 계정이 없어서 진짜로 실패하고,
+    // 그 사이 화면에는 사라진 계정의 세션이 남아 무엇을 조회하든 RLS 에 막힙니다.
+    //
+    // 계정 행이 사라져도 이미 발급된 JWT 는 만료(약 1시간) 전까지 형식상 유효해서
+    // 세션은 반드시 끊어야 합니다. signOut 은 계정이 없어 생기는 401·404·403 은
+    // 스스로 무시하지만(auth-js GoTrueClient `_signOut`), 네트워크 실패는 올라옵니다.
+    try {
+      await supabase.auth.signOut();
+    } catch (caught) {
+      // 저장소에 토큰이 남았더라도, 다음 갱신 시도가 실패하면 auth-js 가
+      // SIGNED_OUT 을 쏘고 initialize 의 리스너가 상태를 맞춰 줍니다.
+      console.warn('탈퇴 뒤 세션 정리에 실패했어요', caught);
+    }
+
+    // 성공·실패와 무관하게 상태는 내려놓습니다. status 가 signedOut 이 되면
+    // app/_layout.tsx 의 Stack.Protected 가 알아서 로그인 화면으로 보냅니다.
     set({ session: null, profile: null, status: 'signedOut' });
   },
 
