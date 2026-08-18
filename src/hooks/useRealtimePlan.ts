@@ -10,6 +10,16 @@ import { usePlanStore } from '@/stores/planStore';
 // 누가 후보를 올리거나 투표하면 보고 있는 사람 화면이 바로 갱신됩니다.
 // 변경분을 손으로 합치는 대신 그냥 다시 읽습니다 —
 // 후보 수가 많아야 수십 개라 이 편이 단순하고 어긋날 일이 없습니다.
+//
+// **구독 대상은 decision_plans 하나뿐입니다.** 전에는 options·votes 도 직접
+// 구독했지만, DELETE 이벤트에는 RLS 가 적용되지 않아(행이 이미 지워져 권한을
+// 확인할 방법이 없음) 남의 그룹 후보·투표가 그대로 새어 나갔습니다. 아래 filter
+// 는 클라이언트가 정하는 것이라 서버가 강제해 주지도 않습니다.
+//
+// 그래서 두 테이블을 publication 에서 빼고, 후보·투표가 바뀌면 트리거가 부모
+// plan 의 updated_at 만 건드리게 했습니다(20260818081933_realtime_scope.sql).
+// 이 훅은 payload 를 한 번도 보지 않고 어떤 이벤트든 다시 읽기만 하므로,
+// "뭔가 바뀌었다" 는 신호 하나로 충분합니다.
 // ============================================================
 
 /** 짧은 시간에 이벤트가 몰려도 재조회는 한 번만 하도록 묶는 간격(ms) */
@@ -51,17 +61,8 @@ export function useRealtimePlan(planId: string | undefined) {
       .channel(`plan:${planId}:${(channelSeq += 1)}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'options', filter: `plan_id=eq.${planId}` },
-        scheduleRefetch,
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'votes', filter: `plan_id=eq.${planId}` },
-        scheduleRefetch,
-      )
-      .on(
-        'postgres_changes',
-        // 마감·확정되면 상태가 바뀐다
+        // 후보 등록·투표·취소는 트리거가 이 행의 updated_at 을 건드려 알려 준다.
+        // 마감·확정으로 status 가 바뀌는 것도 같은 UPDATE 로 들어온다.
         { event: 'UPDATE', schema: 'public', table: 'decision_plans', filter: `id=eq.${planId}` },
         scheduleRefetch,
       )

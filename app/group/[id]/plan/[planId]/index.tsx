@@ -75,21 +75,27 @@ export default function PlanDetailScreen() {
   );
 
   const handleDelete = useCallback(
-    (optionId: string) => {
-      Alert.alert('이 후보를 지울까요?', '받은 표도 같이 사라져요.', [
-        { text: '취소', style: 'cancel' },
-        {
-          text: '지우기',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await removeOption(planId, optionId);
-            } catch (caught) {
-              Alert.alert('앗', caught instanceof Error ? caught.message : '지우지 못했어요');
-            }
+    (optionId: string, orphaned = false) => {
+      Alert.alert(
+        '이 후보를 지울까요?',
+        orphaned
+          ? '올린 분이 탈퇴해서 주인이 없는 후보예요. 받은 표도 같이 사라져요.'
+          : '받은 표도 같이 사라져요.',
+        [
+          { text: '취소', style: 'cancel' },
+          {
+            text: '지우기',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await removeOption(planId, optionId);
+              } catch (caught) {
+                Alert.alert('앗', caught instanceof Error ? caught.message : '지우지 못했어요');
+              }
+            },
           },
-        },
-      ]);
+        ],
+      );
     },
     [planId, removeOption],
   );
@@ -305,9 +311,15 @@ export default function PlanDetailScreen() {
                   option={option}
                   variant={isOpen ? 'vote' : 'readonly'}
                   tied={tiedIds.has(option.id)}
-                  canDelete={isOpen && option.created_by === myId}
+                  // 올린 사람이 탈퇴하면 created_by 가 null 이 되어 등록자도
+                  // 방장도 못 지우는 후보가 남는다. 그때만 관리자에게 연다
+                  // (RLS 「options: 주인 없는 후보는 정하기 관리자가 정리」와 같은 조건).
+                  canDelete={
+                    isOpen &&
+                    (option.created_by === myId || (option.created_by === null && canManage))
+                  }
                   onVote={(value) => void handleVote(option.id, value)}
-                  onDelete={() => handleDelete(option.id)}
+                  onDelete={() => handleDelete(option.id, option.created_by === null)}
                 />
               ),
             )}
