@@ -66,7 +66,13 @@ export function useRealtimePlan(planId: string | undefined) {
         { event: 'UPDATE', schema: 'public', table: 'decision_plans', filter: `id=eq.${planId}` },
         scheduleRefetch,
       )
-      .subscribe();
+      // 상태 콜백을 넘기지 않으면 구독 실패가 통째로 삼켜집니다.
+      // "어? 상대가 투표했는데 왜 안 바뀌지" 로만 나타나고 로그에 아무것도
+      // 남지 않는 것이 가장 잡기 어려운 실패였습니다 (TROUBLESHOOTING.md 사례 1).
+      .subscribe((status, error) => {
+        if (status === 'SUBSCRIBED' || status === 'CLOSED') return;
+        console.warn(`실시간 구독이 열리지 않았어요 (plan ${planId})`, status, error?.message);
+      });
 
     return () => {
       cancelled = true;
