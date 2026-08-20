@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Share, Text, View } from 'react-native';
@@ -12,11 +12,13 @@ import {
   Card,
   EmptyState,
   Loading,
-  Screen,
   type ActionSheetItem,
 } from '@/components/ui';
+import { dayKey } from '@/features/calendar/MonthGrid';
+import { MeetAtCard, PlanHeader, ResultBars, Toast } from '@/features/plan';
 import { useRealtimePlan } from '@/hooks/useRealtimePlan';
-import { formatDateTime, formatTimeLeftSentence, isClosingSoon } from '@/lib/format';
+import { formatDateTime, toDate } from '@/lib/format';
+import { kakaoDirectionsUrl } from '@/lib/kakao';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore } from '@/stores/groupStore';
 import { usePlanStore, type PlanOptionWithStats } from '@/stores/planStore';
@@ -24,6 +26,9 @@ import type { DecisionPlan, VoteValue } from '@/types/database';
 
 /** 남은 시간 문구를 살아 있게 하는 간격 */
 const TICK_MS = 30_000;
+
+/** 토스트가 떠 있는 시간. CopyAddressPill 의 되돌림과 맞춘다. */
+const TOAST_MS = 1500;
 
 /** 동점이 아닐 때 매 렌더마다 새 Set 을 만들지 않으려고 */
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -52,6 +57,7 @@ export default function PlanDetailScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     if (!members) void fetchMembers(groupId).catch(() => undefined);
@@ -62,6 +68,18 @@ export default function PlanDetailScreen() {
     const timer = setInterval(() => forceTick((n) => n + 1), TICK_MS);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (toast === null) return;
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const goBack = useCallback(() => {
+    // 알림을 눌러 바로 들어오면 돌아갈 곳이 없다. 그때는 그룹으로 보낸다.
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/group/[id]', params: { id: groupId } });
+  }, [router, groupId]);
 
   const handleVote = useCallback(
     async (optionId: string, value: VoteValue) => {
@@ -148,15 +166,16 @@ export default function PlanDetailScreen() {
 
   if (!detail) {
     return (
-      <Screen>
-        <Stack.Screen options={{ title: '' }} />
+      <View className="flex-1 bg-surface-sunken">
+        <PlanHeader plan={null} onBack={goBack} />
         <Loading />
-      </Screen>
+      </View>
     );
   }
 
   const { plan, options } = detail;
   const isOpen = plan.status === 'open';
+  const isResolved = plan.status === 'resolved';
   const isOwner = group?.role === 'owner';
   const winner = options.find((option) => option.id === plan.confirmed_option_id) ?? null;
 
@@ -168,7 +187,24 @@ export default function PlanDetailScreen() {
       : EMPTY_IDS;
 
   const pickMode = plan.status === 'tie' && isOwner;
-  const others = options.filter((option) => option.id !== plan.confirmed_option_id);
+
+  // confirm_plan_option 과 같은 규칙 — datetime 은 이긴 후보의 시각이 곧 약속 시각이다.
+  const meetAt = plan.kind === 'datetime' ? (winner?.starts_at ?? plan.meet_at) : plan.meet_at;
+  const directionsUrl = winner ? kakaoDirectionsUrl(winner) : null;
+
+  const shareResult = () => {
+    if (!winner) return;
+    void Share.share({
+      message: buildResultMessage({
+        groupName: group?.name,
+        winner,
+        meetAt,
+        memberCount: members?.length ?? 0,
+        groupId,
+        planId,
+      }),
+    }).catch(() => undefined);
+  };
 
   // 상태에 따라 할 수 있는 보조 동작을 모은다. 비어 있으면 ⋯ 자체를 숨긴다.
   const menuActions: ActionSheetItem[] = [];
@@ -198,21 +234,11 @@ export default function PlanDetailScreen() {
     });
   }
 
-  if (plan.status === 'resolved' && winner) {
+  // 공유는 확정 화면의 버튼으로 나갔다. 전화는 자주 쓰는 일이 아니라 여기 둔다.
+  if (isResolved && winner?.phone) {
     menuActions.push({
-      label: '결과 공유하기',
-      onPress: () => {
-        void Share.share({
-          message: buildResultMessage({
-            groupName: group?.name,
-            winner,
-            meetAt: winner.starts_at ?? plan.meet_at,
-            memberCount: members?.length ?? 0,
-            groupId,
-            planId,
-          }),
-        }).catch(() => undefined);
-      },
+      label: '전화 걸기',
+      onPress: () => void Linking.openURL(`tel:${winner.phone}`).catch(() => undefined),
     });
   }
 
@@ -232,102 +258,121 @@ export default function PlanDetailScreen() {
       onPress: () => void handleDeletePlan(),
       confirm: {
         title: '이 정하기를 지울까요?',
-        description:
-          plan.status === 'resolved'
-            ? '정해진 약속과 캘린더 일정이 함께 사라져요. 되돌릴 수 없어요.'
-            : '후보와 표가 전부 사라져요. 되돌릴 수 없어요.',
+        description: isResolved
+          ? '정해진 약속과 캘린더 일정이 함께 사라져요. 되돌릴 수 없어요.'
+          : '후보와 표가 전부 사라져요. 되돌릴 수 없어요.',
         confirmLabel: '지우기',
       },
     });
   }
 
   return (
-    // 하단 플로팅 버튼이 홈 인디케이터를 침범하지 않게 bottom 을 넣는다.
-    <Screen edges={['left', 'right', 'bottom']}>
-      <Stack.Screen
-        options={{
-          title: plan.title,
-          headerRight:
-            menuActions.length === 0
-              ? undefined
-              : () => (
-                  <Pressable
-                    onPress={() => setMenuOpen(true)}
-                    hitSlop={12}
-                    accessibilityRole="button"
-                    accessibilityLabel="더보기"
-                    className="pr-1"
-                  >
-                    <Ionicons name="ellipsis-horizontal" size={20} color="#1F2430" />
-                  </Pressable>
-                ),
-        }}
+    <View className="flex-1 bg-surface-sunken">
+      <PlanHeader
+        plan={plan}
+        winner={winner}
+        optionCount={options.length}
+        tiedCount={tiedIds.size}
+        isOwner={isOwner ?? false}
+        onBack={goBack}
+        onMenu={menuActions.length === 0 ? undefined : () => setMenuOpen(true)}
+        onCopiedAddress={() => setToast('주소를 복사했어요')}
       />
 
-      <ScrollView contentContainerClassName="gap-3 pb-28 pt-2" showsVerticalScrollIndicator={false}>
-        <StatusBanner
-          plan={plan}
-          optionCount={options.length}
-          tiedCount={tiedIds.size}
-          isOwner={isOwner ?? false}
-          winnerStartsAt={winner?.starts_at ?? null}
-        />
-
-        {options.length === 0 ? (
-          // 왜 후보가 없는 상태인지는 위 배너가 이미 말해 주므로 여기선 담백하게.
-          <EmptyState
-            emoji={isOpen ? '🍽️' : '🌱'}
-            title={isOpen ? '아직 후보가 없어요' : '후보가 없었어요'}
-            description={isOpen ? '먼저 하나 올려 볼까요?' : undefined}
-          />
-        ) : plan.status === 'resolved' ? (
-          <>
-            {winner ? (
-              <OptionCard option={winner} variant="winner" resolvedAt={plan.resolved_at} />
-            ) : null}
-            {others.length > 0 ? (
-              <>
-                <Text className="mt-2 text-sm font-bold text-ink-muted" accessibilityRole="header">다른 후보들</Text>
-                {others.map((option) => (
-                  <OptionCard key={option.id} option={option} variant="readonly" />
-                ))}
-              </>
-            ) : null}
-          </>
-        ) : (
-          <View className={`gap-3 ${plan.status === 'cancelled' ? 'opacity-45' : ''}`}>
-            {options.map((option) =>
-              pickMode ? (
-                <OptionPickCard
-                  key={option.id}
-                  option={option}
-                  selectable={tiedIds.has(option.id)}
-                  selected={picked === option.id}
-                  onSelect={() => setPicked(option.id)}
-                />
-              ) : (
-                <OptionCard
-                  key={option.id}
-                  option={option}
-                  variant={isOpen ? 'vote' : 'readonly'}
-                  tied={tiedIds.has(option.id)}
-                  // 올린 사람이 탈퇴하면 created_by 가 null 이 되어 등록자도
-                  // 방장도 못 지우는 후보가 남는다. 그때만 관리자에게 연다
-                  // (RLS 「options: 주인 없는 후보는 정하기 관리자가 정리」와 같은 조건).
-                  canDelete={
-                    isOpen &&
-                    (option.created_by === myId || (option.created_by === null && canManage))
+      {/* 머리 위로 겹쳐 올라가는 본문 시트. 그룹 홈과 같은 골격이다. */}
+      <View className="-mt-3.5 flex-1 overflow-hidden rounded-t-3xl bg-surface-sunken">
+        <ScrollView
+          contentContainerClassName="gap-5 px-5 pb-28 pt-[22px]"
+          showsVerticalScrollIndicator={false}
+        >
+          {isResolved ? (
+            <>
+              {meetAt ? (
+                <MeetAtCard
+                  meetAt={meetAt}
+                  onOpen={() =>
+                    router.push({
+                      pathname: '/(tabs)/calendar',
+                      // ISO 문자열을 잘라 쓰면 UTC 날짜가 나온다 — 새벽 약속이 하루 앞으로
+                      // 밀린다. 캘린더가 쓰는 것과 같은 dayKey 로 현지 날짜를 만든다.
+                      params: { date: dayKey(toDate(meetAt)) },
+                    })
                   }
-                  onVote={(value) => void handleVote(option.id, value)}
-                  onDelete={() => handleDelete(option.id, option.created_by === null)}
                 />
-              ),
-            )}
-          </View>
-        )}
+              ) : null}
 
-        {loading ? <Text className="py-2 text-center text-xs text-ink-subtle">갱신 중…</Text> : null}
-      </ScrollView>
+              {winner ? (
+                <View className="flex-row gap-2.5">
+                  {directionsUrl ? (
+                    <ActionTile
+                      icon="location-outline"
+                      label="길찾기"
+                      tone="accent"
+                      // 브라우저가 안 열려도 앱이 죽으면 안 된다.
+                      onPress={() =>
+                        void WebBrowser.openBrowserAsync(directionsUrl).catch(() => undefined)
+                      }
+                    />
+                  ) : null}
+                  <ActionTile
+                    icon="share-outline"
+                    label="공유하기"
+                    tone="brand"
+                    onPress={shareResult}
+                  />
+                </View>
+              ) : null}
+
+              <ResultBars
+                options={options}
+                winnerId={plan.confirmed_option_id}
+                closesAt={plan.closes_at}
+              />
+            </>
+          ) : options.length === 0 ? (
+            // 왜 후보가 없는 상태인지는 머리가 이미 말해 주므로 여기선 담백하게.
+            <EmptyState
+              emoji={isOpen ? '🍽️' : '🌱'}
+              title={isOpen ? '아직 후보가 없어요' : '후보가 없었어요'}
+              description={isOpen ? '먼저 하나 올려 볼까요?' : undefined}
+            />
+          ) : (
+            <View className={`gap-3 ${plan.status === 'cancelled' ? 'opacity-45' : ''}`}>
+              {options.map((option) =>
+                pickMode ? (
+                  <OptionPickCard
+                    key={option.id}
+                    option={option}
+                    selectable={tiedIds.has(option.id)}
+                    selected={picked === option.id}
+                    onSelect={() => setPicked(option.id)}
+                  />
+                ) : (
+                  <OptionCard
+                    key={option.id}
+                    option={option}
+                    variant={isOpen ? 'vote' : 'readonly'}
+                    tied={tiedIds.has(option.id)}
+                    // 올린 사람이 탈퇴하면 created_by 가 null 이 되어 등록자도
+                    // 방장도 못 지우는 후보가 남는다. 그때만 관리자에게 연다
+                    // (RLS 「options: 주인 없는 후보는 정하기 관리자가 정리」와 같은 조건).
+                    canDelete={
+                      isOpen &&
+                      (option.created_by === myId || (option.created_by === null && canManage))
+                    }
+                    onVote={(value) => void handleVote(option.id, value)}
+                    onDelete={() => handleDelete(option.id, option.created_by === null)}
+                  />
+                ),
+              )}
+            </View>
+          )}
+
+          {loading ? (
+            <Text className="py-2 text-center text-xs text-ink-subtle">갱신 중…</Text>
+          ) : null}
+        </ScrollView>
+      </View>
 
       {isOpen ? (
         <View className="absolute bottom-6 left-5 right-5">
@@ -360,140 +405,51 @@ export default function PlanDetailScreen() {
         </View>
       ) : null}
 
+      {toast ? <Toast message={toast} /> : null}
+
       <ActionSheet
         visible={menuOpen}
         onClose={() => setMenuOpen(false)}
         title={plan.title}
         items={menuActions}
       />
-    </Screen>
-  );
-}
-
-/** 상태마다 색·아이콘·문구가 다른 머리말 배너. */
-function StatusBanner({
-  plan,
-  optionCount,
-  tiedCount,
-  isOwner,
-  winnerStartsAt,
-}: {
-  plan: DecisionPlan;
-  optionCount: number;
-  tiedCount: number;
-  isOwner: boolean;
-  /** kind='datetime' 은 meet_at 이 늘 비어 있고 이긴 후보의 starts_at 이 약속 시각이다. */
-  winnerStartsAt: string | null;
-}) {
-  const banner = describeBanner(plan, optionCount, tiedCount, isOwner, winnerStartsAt);
-
-  return (
-    <View className={`flex-row items-start gap-3 rounded-2xl border px-5 py-3.5 ${banner.box}`}>
-      <Ionicons name={banner.icon} size={20} color={banner.iconColor} />
-      <View className="flex-1 gap-0.5">
-        <Text className={`text-[15px] font-bold ${banner.titleColor}`}>{banner.title}</Text>
-        <Text className="text-[13px] leading-5 text-ink-muted">{banner.description}</Text>
-      </View>
     </View>
   );
 }
 
-interface BannerSpec {
-  box: string;
+/**
+ * 확정 화면의 큰 액션 두 개.
+ *
+ * 공유만 코랄(primary)입니다 — 이 화면에서 유일한 코랄 면이라 다음에 할 일이 하나로 읽힙니다.
+ * 길찾기는 민트로, 확정을 나타내는 색 안에 머무릅니다.
+ */
+function ActionTile({
+  icon,
+  label,
+  tone,
+  onPress,
+}: {
   icon: keyof typeof Ionicons.glyphMap;
-  iconColor: string;
-  titleColor: string;
-  title: string;
-  description: string;
-}
+  label: string;
+  tone: 'accent' | 'brand';
+  onPress: () => void;
+}) {
+  const accent = tone === 'accent';
 
-function describeBanner(
-  plan: DecisionPlan,
-  optionCount: number,
-  tiedCount: number,
-  isOwner: boolean,
-  winnerStartsAt: string | null,
-): BannerSpec {
-  switch (plan.status) {
-    case 'open': {
-      const left = formatTimeLeftSentence(plan.closes_at);
-      const meeting = plan.meet_at ? ` · ${formatDateTime(plan.meet_at)}에 만나요` : '';
-
-      if (isClosingSoon(plan.closes_at)) {
-        return {
-          box: 'border-brand-200 bg-brand-100',
-          icon: 'alert-circle-outline',
-          iconColor: '#932E19',
-          titleColor: 'text-brand-800',
-          title: '곧 마감돼요!',
-          description: `${left}${meeting}`,
-        };
-      }
-      return {
-        box: 'border-brand-100 bg-brand-50',
-        icon: 'time-outline',
-        iconColor: '#B9351A',
-        titleColor: 'text-brand-700',
-        title: '정하는 중',
-        description: `${left}${meeting}`,
-      };
-    }
-
-    case 'tie':
-      return {
-        box: 'border-brand-200 bg-brand-100',
-        icon: 'git-compare-outline',
-        iconColor: '#932E19',
-        titleColor: 'text-brand-800',
-        title: isOwner
-          ? '동점이에요. 방장님이 골라 주세요'
-          : '동점이에요. 방장님이 고르는 중이에요',
-        description: isOwner
-          ? `${tiedCount}개가 공동 1위예요. 동점인 후보 중에서만 고를 수 있어요.`
-          : `${tiedCount}개가 공동 1위예요. 방장만 고를 수 있어요.`,
-      };
-
-    case 'resolved': {
-      // confirm_plan_option 과 같은 규칙 — datetime 은 이긴 후보의 시각이 곧 약속 시각이다.
-      const meetAt = plan.kind === 'datetime' ? (winnerStartsAt ?? plan.meet_at) : plan.meet_at;
-
-      return {
-        box: 'border-accent-300 bg-accent-100',
-        icon: 'checkmark-circle-outline',
-        iconColor: '#118069',
-        titleColor: 'text-accent-700',
-        title: '정해졌어요',
-        description: meetAt
-          ? `${formatDateTime(meetAt)} · 캘린더에 넣어 뒀어요`
-          : '캘린더에 넣어 뒀어요',
-      };
-    }
-
-    case 'no_winner':
-      return {
-        box: 'border-surface-border bg-surface-sunken',
-        icon: 'help-circle-outline',
-        iconColor: '#898F9A',
-        titleColor: 'text-ink-muted',
-        title: '못 정했어요',
-        // 사유는 후보가 남아 있는지로 갈린다. DB 의 resolve_plan() 과 같은 갈림길.
-        description:
-          optionCount === 0
-            ? '후보가 하나도 없이 마감됐어요.'
-            : '확정 기준을 넘긴 후보가 없었어요.',
-      };
-
-    case 'cancelled':
-      return {
-        box: 'border-surface-border bg-surface-sunken',
-        icon: 'close-circle-outline',
-        iconColor: '#898F9A',
-        titleColor: 'text-ink-muted',
-        title: '취소됐어요',
-        // 취소한 사람을 저장하지 않으므로 주체 없이 쓴다.
-        description: '이 정하기는 취소됐어요.',
-      };
-  }
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      className={`h-[52px] flex-1 flex-row items-center justify-center gap-2 rounded-[14px] ${
+        accent ? 'bg-accent-100 active:opacity-70' : 'bg-brand-500 active:bg-brand-600'
+      }`}
+    >
+      <Ionicons name={icon} size={19} color={accent ? '#0E6B58' : '#FFFFFF'} />
+      <Text className={`text-[15px] font-semibold ${accent ? 'text-accent-800' : 'text-white'}`}>
+        {label}
+      </Text>
+    </Pressable>
+  );
 }
 
 /**
@@ -539,14 +495,13 @@ function buildResultMessage({
   return lines.join('\n');
 }
 
-type OptionVariant = 'vote' | 'readonly' | 'winner';
+type OptionVariant = 'vote' | 'readonly';
 
 function OptionCard({
   option,
   variant,
   tied = false,
   canDelete = false,
-  resolvedAt,
   onVote,
   onDelete,
 }: {
@@ -554,20 +509,16 @@ function OptionCard({
   variant: OptionVariant;
   tied?: boolean;
   canDelete?: boolean;
-  resolvedAt?: string | null;
   onVote?: (value: VoteValue) => void;
   onDelete?: () => void;
 }) {
-  const isWinner = variant === 'winner';
-
   return (
-    <Card highlighted={isWinner}>
+    <Card>
       <View className="gap-3">
         <View className="flex-row items-start gap-2">
           <View className="flex-1 gap-1">
             <View className="flex-row items-center gap-1.5">
               <Text className="flex-1 text-base font-bold text-ink">{option.title}</Text>
-              {isWinner ? <Badge label="최종" tone="accent" /> : null}
               {tied ? <Badge label="공동 1위" tone="warning" /> : null}
             </View>
 
@@ -583,12 +534,6 @@ function OptionCard({
                 {option.creator?.nickname ?? '누군가'}님이 올림
               </Text>
             </View>
-
-            {isWinner && resolvedAt ? (
-              <Text className="mt-1 text-xs text-accent-700">
-                {formatDateTime(resolvedAt)}에 정해졌어요
-              </Text>
-            ) : null}
           </View>
 
           {canDelete && onDelete ? (
@@ -599,86 +544,24 @@ function OptionCard({
           ) : null}
         </View>
 
-        {isWinner ? (
-          <Text className="text-[13px] text-ink-muted">
-            좋아요 {option.likes} · 싫어요 {option.dislikes}
-          </Text>
-        ) : (
-          <View className="flex-row gap-2">
-            <VoteButton
-              kind="like"
-              count={option.likes}
-              active={option.myVote === 1}
-              disabled={variant !== 'vote'}
-              onPress={() => onVote?.(1)}
-            />
-            <VoteButton
-              kind="dislike"
-              count={option.dislikes}
-              active={option.myVote === -1}
-              disabled={variant !== 'vote'}
-              onPress={() => onVote?.(-1)}
-            />
-          </View>
-        )}
-
-        {isWinner ? <PlaceActions option={option} /> : null}
+        <View className="flex-row gap-2">
+          <VoteButton
+            kind="like"
+            count={option.likes}
+            active={option.myVote === 1}
+            disabled={variant !== 'vote'}
+            onPress={() => onVote?.(1)}
+          />
+          <VoteButton
+            kind="dislike"
+            count={option.dislikes}
+            active={option.myVote === -1}
+            disabled={variant !== 'vote'}
+            onPress={() => onVote?.(-1)}
+          />
+        </View>
       </View>
     </Card>
-  );
-}
-
-/**
- * 정해진 뒤 실제로 하는 일 — "여기 어디지", "어떻게 가지".
- * 카카오에서 고른 장소만 place_url·phone 을 갖는다. 직접 입력한 후보나
- * 시간·메뉴 후보에서는 줄 자체가 그려지지 않는다.
- *
- * 지도 SDK 는 쓰지 않는다. 네이티브 모듈이라 Expo Go 가 깨지는데,
- * place_url(카카오맵 장소 페이지)이 길찾기·리뷰·영업시간까지 다 품고 있다.
- */
-function PlaceActions({ option }: { option: PlanOptionWithStats }) {
-  if (!option.place_url && !option.phone) return null;
-
-  return (
-    <View className="flex-row gap-2 border-t border-surface-border pt-3">
-      {option.place_url ? (
-        <PlaceActionButton
-          icon="map-outline"
-          label="지도로 보기"
-          // 브라우저가 안 열려도 앱이 죽으면 안 된다.
-          onPress={() => void WebBrowser.openBrowserAsync(option.place_url!).catch(() => undefined)}
-        />
-      ) : null}
-
-      {option.phone ? (
-        <PlaceActionButton
-          icon="call-outline"
-          label="전화"
-          onPress={() => void Linking.openURL(`tel:${option.phone}`).catch(() => undefined)}
-        />
-      ) : null}
-    </View>
-  );
-}
-
-function PlaceActionButton({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      className="h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border border-surface-border active:bg-surface-sunken"
-    >
-      <Ionicons name={icon} size={16} color="#118069" />
-      <Text className="text-sm font-semibold text-accent-700">{label}</Text>
-    </Pressable>
   );
 }
 
@@ -727,7 +610,7 @@ function OptionMeta({ option }: { option: PlanOptionWithStats }) {
   return (
     <>
       {option.road_address || option.address ? (
-        <Text className="text-xs text-ink-subtle" numberOfLines={1}>
+        <Text className="text-xs text-ink-muted" numberOfLines={1}>
           {option.road_address ?? option.address}
         </Text>
       ) : null}

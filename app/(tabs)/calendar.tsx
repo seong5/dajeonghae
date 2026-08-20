@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { addMonths, format, isSameMonth, startOfMonth } from 'date-fns';
 import { ko } from 'date-fns/locale';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Badge, Button, Loading, Screen } from '@/components/ui';
@@ -17,8 +17,22 @@ export default function CalendarScreen() {
   const loading = useEventStore((state) => state.loading);
   const fetchMonth = useEventStore((state) => state.fetchMonth);
 
-  const [month, setMonth] = useState(() => new Date());
-  const [selected, setSelected] = useState(() => new Date());
+  // 확정된 약속에서 「열기」로 들어오면 그 날짜를 펴 놓는다 (features/plan/MeetAtCard).
+  // 탭이라 화면이 살아 있는 채로 다시 들어올 수 있어서, 초기값만이 아니라 변화도 본다.
+  const { date } = useLocalSearchParams<{ date?: string }>();
+  const requested = parseDayParam(date);
+
+  const [month, setMonth] = useState(() => requested ?? new Date());
+  const [selected, setSelected] = useState(() => requested ?? new Date());
+
+  // 의존성이 requested 가 아니라 date 인 것은 일부러다 — parseDayParam 은 매 렌더마다
+  // 새 Date 를 만들어서 requested 를 넣으면 무한히 다시 돈다. 문자열이 바뀔 때만 맞춘다.
+  useEffect(() => {
+    const next = parseDayParam(date);
+    if (!next) return;
+    setSelected(next);
+    setMonth(startOfMonth(next));
+  }, [date]);
 
   // 스토어는 실패하면 던진다. 잡지 않으면 uncaught rejection 이 되고, 그냥 삼키면
   // "이 달은 비었다" 는 거짓말이 된다 — 둘을 구별한다. (홈 화면과 같은 처방)
@@ -284,4 +298,14 @@ function findOverlaps(events: CalendarEvent[]): Set<string> {
   }
 
   return overlapping;
+}
+
+/**
+ * ?date=YYYY-MM-DD 를 Date 로. 형식이 아니거나 없으면 null 이고, 그때는 오늘로 연다.
+ * MonthGrid 의 dayKey 와 같은 형식이다.
+ */
+function parseDayParam(value: string | undefined): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const parsed = new Date(`${value}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }

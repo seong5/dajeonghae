@@ -29,6 +29,49 @@ export function formatDateTime(value: string | Date): string {
   return `${formatDay(value)} ${formatTime(value)}`;
 }
 
+// ── 확정 카드 전용 ───────────────────────────────────────────
+
+/** 8/22 — 확정 카드 머리의 날짜. 숫자만이라 다른 서체를 씌울 수 있다. */
+export function formatTicketDate(value: string | Date): string {
+  return format(toDate(value), 'M/d');
+}
+
+/** 토 — 요일 한 글자. */
+export function formatWeekday(value: string | Date): string {
+  return format(toDate(value), 'EEEEE', { locale: ko });
+}
+
+/** 8월 — 확정 상세의 날짜 칸 첫 줄. */
+export function formatMonthLabel(value: string | Date): string {
+  return format(toDate(value), 'M월', { locale: ko });
+}
+
+/** 19 — 날짜 칸의 큰 숫자. */
+export function formatDayNumber(value: string | Date): string {
+  return format(toDate(value), 'd');
+}
+
+/** 8/18 (화) — 곁다리로 적는 날짜. formatDay 는 "8월 18일 (화)" 라 이 자리엔 길다. */
+export function formatShortDay(value: string | Date): string {
+  return format(toDate(value), 'M/d (EEEEE)', { locale: ko });
+}
+
+/**
+ * 오늘 / 내일 / 이틀 뒤 / 5일 뒤 / 3일 지남 — 확정 카드 오른쪽의 작은 꼬리표.
+ *
+ * formatDDay 의 'D-5' 와 같은 값을 세는 말로 바꾼 것이다. 확정된 약속 카드는
+ * 카운트다운이라기보다 "언제쯤인지" 를 알려 주는 자리라 사람 말로 적는다.
+ */
+export function formatRelativeDay(value: string | Date): string {
+  const days = differenceInCalendarDays(toDate(value), new Date());
+
+  if (days === 0) return '오늘';
+  if (days === 1) return '내일';
+  if (days === 2) return '이틀 뒤';
+  if (days > 2) return `${days}일 뒤`;
+  return `${-days}일 지남`;
+}
+
 /** 8월 11일 (월) 오후 7:30 ~ 9:30 — 같은 날이면 끝 시각만 짧게 */
 export function formatRange(start: string | Date, end: string | Date): string {
   const startDate = toDate(start);

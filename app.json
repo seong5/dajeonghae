@@ -54,7 +54,8 @@
           "cameraPermission": "프로필 사진을 바로 찍기 위해 카메라가 필요해요.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true

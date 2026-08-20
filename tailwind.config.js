@@ -27,6 +27,9 @@ module.exports = {
           // 500 은 배경·아이콘 전용이다 (흰 배경에서 2.24:1).
           500: '#22C3A0',
           700: '#118069',
+          // 800 은 accent-100 위에 글자를 얹을 때 쓴다. 700 은 그 조합에서 4.5 에 못 미치고
+          // 800 은 5.6:1 이다. 확정 화면의 머리와 민트 버튼들이 이 값을 쓴다.
+          800: '#0E6B58',
         },
         // 읽어야 하는 텍스트는 DEFAULT 나 muted 만 쓴다.
         // subtle 은 아이콘·플레이스홀더·구분선 전용 — 3:1 은 넘지만 본문 4.5 에는 못 미친다.
@@ -44,6 +47,12 @@ module.exports = {
       },
       fontSize: {
         display: ['28px', { lineHeight: '34px', fontWeight: '700' }],
+      },
+      fontFamily: {
+        // 티켓의 숫자 전용. 한글에는 쓰지 마세요 — RN 은 fontFamily 를 지정하면 글리프
+        // 단위 폴백을 보장하지 않아 Android 에서 한글이 두부(□)로 빠집니다.
+        // 그래서 src/features/group/Numerals.tsx 가 ASCII 일 때만 이 폰트를 붙입니다.
+        ticket: ['Archivo_700Bold'],
       },
     },
   },
