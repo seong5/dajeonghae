@@ -45,6 +45,7 @@ export default function GroupHomeScreen() {
 
       <GroupHeader
         name={group?.name ?? ''}
+        imageUrl={group?.image_url}
         members={members}
         // 딥링크로 바로 들어오면 돌아갈 곳이 없다. 그때는 목록으로 보낸다.
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}

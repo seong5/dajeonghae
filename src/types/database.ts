@@ -67,6 +67,8 @@ export type Database = {
           name: string;
           description: string | null;
           invite_code: string;
+          /** 모임 대표 이미지. 공개 버킷 group-images 의 URL (없으면 이니셜로 그린다) */
+          image_url: string | null;
           plan: GroupPlan;
           /** 만든 사람이 탈퇴하면 null (= 「알 수 없음」). Insert 에서는 여전히 필수. */
           created_by: string | null;
@@ -78,6 +80,7 @@ export type Database = {
           name: string;
           description?: string | null;
           invite_code?: string;
+          image_url?: string | null;
           plan?: GroupPlan;
           created_by: string;
           created_at?: string;
@@ -88,6 +91,7 @@ export type Database = {
           name?: string;
           description?: string | null;
           invite_code?: string;
+          image_url?: string | null;
           plan?: GroupPlan;
           created_by?: string;
           created_at?: string;

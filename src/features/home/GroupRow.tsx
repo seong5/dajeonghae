@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 
+import { GroupAvatar } from '@/components/GroupAvatar';
 import type { GroupSummary } from '@/stores/groupStore';
 
 /**
@@ -16,11 +17,7 @@ export function GroupRow({ group, onPress }: { group: GroupSummary; onPress: () 
       accessibilityRole="button"
       className="flex-row items-center gap-3 rounded-[14px] border border-surface-border bg-surface px-4 py-3.5 active:opacity-70"
     >
-      <View className="h-9 w-9 items-center justify-center rounded-xl bg-brand-100">
-        <Text className="text-[15px] font-extrabold text-brand-700">
-          {group.name.trim().charAt(0) || '🍀'}
-        </Text>
-      </View>
+      <GroupAvatar name={group.name} uri={group.image_url} />
 
       <Text className="flex-1 text-[15px] font-semibold text-ink" numberOfLines={1}>
         {group.name}

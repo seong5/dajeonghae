@@ -73,7 +73,7 @@ Notion 페이지 두 개는 만들어 두었지만 **아직 웹에 게시하지 
 | 알림은 3종 + 동점 안내 | `notification_queue.kind` 체크 제약 |
 | 확정 규칙 3갈래 | `supabase/migrations/20260811054759_resolution.sql` |
 | 위치 · 광고 식별자 미수집 | `package.json` 에 `expo-location` · 분석 SDK 없음 |
-| 사진첩 · 카메라는 프로필 사진에만 | `app.json` 의 `expo-image-picker` 플러그인 문구. **권한을 하나 더 쓰면 1-4 를 반드시 같이 고칠 것** |
+| 사진첩 · 카메라는 프로필 사진과 모임 대표 사진에만 | `app.json` 의 `expo-image-picker` 플러그인 문구 · `src/hooks/usePickImage.ts` (권한을 쓰는 유일한 곳). **용도를 하나 더 늘리면 `privacy.md` 2장을 반드시 같이 고칠 것** |
 | 탈퇴 시 삭제/유지 목록 | `supabase/migrations/20260818071220_delete_account.sql` |
 
 **마지막 항목이 가장 깨지기 쉽습니다.** 문서가 "모임 · 정하기 · 후보 · 모임 일정은

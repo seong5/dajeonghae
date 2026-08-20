@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import { activeFixtures } from '@/lib/fixtures';
+import { GROUP_IMAGE_BUCKET, removeUploadedImage, uploadPublicImage } from '@/lib/imageUpload';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/stores/authStore';
 import type { Group, GroupRole, Profile } from '@/types/database';
@@ -34,6 +35,10 @@ interface GroupState {
     groupId: string,
     patch: { name?: string; description?: string | null },
   ) => Promise<void>;
+  /** 방장만. 대표 이미지 올리기·바꾸기 (base64 한 장) */
+  updateGroupImage: (groupId: string, base64: string) => Promise<void>;
+  /** 방장만. 대표 이미지 지우기 */
+  removeGroupImage: (groupId: string) => Promise<void>;
   /** 방장만. 멤버 내보내기 */
   kickMember: (groupId: string, userId: string) => Promise<void>;
   /** 방장만. 승격+강등을 한 트랜잭션으로 (transfer_group_ownership RPC) */
@@ -215,6 +220,66 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     }));
   },
 
+  // ── 대표 이미지 ──────────────────────────────────────────
+  //
+  // authStore 의 프로필 사진과 같은 골격입니다: 올리고 → 행을 갱신하고 → 옛 파일을
+  // 지운다. 순서가 중요합니다 — 행 갱신이 실패하면 방금 올린 파일은 아무도 가리키지
+  // 않는 쓰레기이고, 옛 파일을 먼저 지우면 갱신에 실패했을 때 사진이 사라집니다.
+
+  updateGroupImage: async (groupId, base64) => {
+    const previous = get().getGroup(groupId)?.image_url ?? null;
+
+    // 경로 첫 칸이 group_id 여야 Storage 정책(방장인가)을 통과합니다.
+    const publicUrl = await uploadPublicImage(GROUP_IMAGE_BUCKET, groupId, base64);
+
+    const { data, error } = await supabase
+      .from('groups')
+      .update({ image_url: publicUrl })
+      .eq('id', groupId)
+      .select()
+      .single();
+
+    if (error) {
+      await removeUploadedImage(GROUP_IMAGE_BUCKET, publicUrl).catch(() => undefined);
+      throw new Error('사진을 저장하지 못했어요. 방장만 바꿀 수 있어요.');
+    }
+
+    set((state) => ({
+      groups: state.groups.map((group) =>
+        group.id === groupId ? { ...group, ...data } : group,
+      ),
+    }));
+
+    // 옛 파일은 이제 아무도 안 씁니다. 안 지우면 바꿀 때마다 쌓이고, 공개 버킷이라
+    // 옛 URL 도 계속 열려 있습니다. 실패해도 알리지 않습니다 — 사진은 이미 바뀌었습니다.
+    await removeUploadedImage(GROUP_IMAGE_BUCKET, previous).catch((caught) => {
+      console.warn('옛 그룹 사진을 지우지 못했어요', caught);
+    });
+  },
+
+  removeGroupImage: async (groupId) => {
+    const previous = get().getGroup(groupId)?.image_url ?? null;
+
+    const { data, error } = await supabase
+      .from('groups')
+      .update({ image_url: null })
+      .eq('id', groupId)
+      .select()
+      .single();
+
+    if (error) throw new Error('사진을 지우지 못했어요. 방장만 지울 수 있어요.');
+
+    set((state) => ({
+      groups: state.groups.map((group) =>
+        group.id === groupId ? { ...group, ...data } : group,
+      ),
+    }));
+
+    await removeUploadedImage(GROUP_IMAGE_BUCKET, previous).catch((caught) => {
+      console.warn('그룹 사진 파일을 지우지 못했어요', caught);
+    });
+  },
+
   kickMember: async (groupId, userId) => {
     const { error } = await supabase
       .from('group_members')
@@ -263,6 +328,15 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   },
 
   deleteGroup: async (groupId) => {
+    // 대표 이미지는 **삭제보다 먼저** 지웁니다. 그룹 행이 사라지면 Storage 정책
+    // (그 그룹의 방장인가)이 더 이상 참일 수 없어 파일을 영영 못 지웁니다.
+    // 공개 버킷이라 남은 파일의 URL 은 계속 열려 있습니다.
+    // 실패해도 삭제는 계속합니다 — 사진 한 장 때문에 막을 수는 없습니다.
+    const image = get().getGroup(groupId)?.image_url ?? null;
+    await removeUploadedImage(GROUP_IMAGE_BUCKET, image).catch((caught) => {
+      console.warn('그룹 사진을 지우지 못했어요', caught);
+    });
+
     const { error } = await supabase.from('groups').delete().eq('id', groupId);
     if (error) throw new Error('그룹을 지우지 못했어요. 방장만 지울 수 있어요.');
 

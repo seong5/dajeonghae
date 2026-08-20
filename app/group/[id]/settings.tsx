@@ -4,8 +4,11 @@ import { useCallback, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
 
 import { CopyPill } from '@/components/CopyPill';
+import { GroupAvatar } from '@/components/GroupAvatar';
 import { ActionSheet, Avatar, Badge, Button, Field, type ActionSheetItem } from '@/components/ui';
 import { GroupInfoHeader, splitPlans } from '@/features/group';
+import { usePickImage } from '@/hooks/usePickImage';
+import { fixtureMode } from '@/lib/fixtures';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore, type MemberWithProfile } from '@/stores/groupStore';
 import { usePlanStore } from '@/stores/planStore';
@@ -31,6 +34,8 @@ export default function GroupSettingsScreen() {
   const members = useGroupStore((state) => state.membersByGroup[groupId]);
   const fetchMembers = useGroupStore((state) => state.fetchMembers);
   const updateGroup = useGroupStore((state) => state.updateGroup);
+  const updateGroupImage = useGroupStore((state) => state.updateGroupImage);
+  const removeGroupImage = useGroupStore((state) => state.removeGroupImage);
   const kickMember = useGroupStore((state) => state.kickMember);
   const transferOwnership = useGroupStore((state) => state.transferOwnership);
   const deleteGroup = useGroupStore((state) => state.deleteGroup);
@@ -49,6 +54,9 @@ export default function GroupSettingsScreen() {
   const [rotating, setRotating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [managing, setManaging] = useState<MemberWithProfile | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+
+  const pickImage = usePickImage();
 
   useFocusEffect(
     useCallback(() => {
@@ -88,6 +96,63 @@ export default function GroupSettingsScreen() {
       setError(caught instanceof Error ? caught.message : '바꾸지 못했어요');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // ── 대표 이미지 ──────────────────────────────────────────
+  //
+  // 편집 카드 안에 두므로 방장만 닿는다 — 「편집」 버튼 자체가 방장에게만 뜨고
+  // (GroupInfoHeader 의 isOwner), groups UPDATE 는 RLS 가 다시 방장으로 막는다.
+  // 멤버는 그룹 홈 머리에서 사진을 보기만 한다.
+  const pickGroupImage = () => {
+    if (fixtureMode.enabled) {
+      // 목업은 읽기 전용인데 이 동작은 실제로 파일을 올린다.
+      Alert.alert('목업 모드예요', '사진 바꾸기는 목업을 끈 뒤에 해 주세요.');
+      return;
+    }
+
+    const actions: Parameters<typeof Alert.alert>[2] = [
+      { text: '앨범에서 고르기', onPress: () => void runPickGroupImage('library') },
+      { text: '카메라로 찍기', onPress: () => void runPickGroupImage('camera') },
+    ];
+
+    if (group?.image_url) {
+      actions.push({
+        text: '사진 지우기',
+        style: 'destructive',
+        onPress: () => void runRemoveGroupImage(),
+      });
+    }
+    actions.push({ text: '취소', style: 'cancel' });
+
+    Alert.alert('모임 사진', '이 그룹의 멤버들에게 이 사진이 보여요.', actions);
+  };
+
+  const runPickGroupImage = async (from: 'library' | 'camera') => {
+    if (imageBusy) return;
+
+    const picked = await pickImage(from);
+    if (!picked) return;
+
+    setImageBusy(true);
+    try {
+      await updateGroupImage(groupId, picked.base64);
+    } catch (caught) {
+      Alert.alert('앗', caught instanceof Error ? caught.message : '사진을 바꾸지 못했어요');
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
+  const runRemoveGroupImage = async () => {
+    if (imageBusy) return;
+    setImageBusy(true);
+    try {
+      await removeGroupImage(groupId);
+    } catch (caught) {
+      Alert.alert('앗', caught instanceof Error ? caught.message : '사진을 지우지 못했어요');
+    } finally {
+      setImageBusy(false);
     }
   };
 
@@ -225,6 +290,32 @@ export default function GroupSettingsScreen() {
         >
           {editing ? (
             <View className="gap-4 rounded-2xl border border-surface-border bg-surface p-[18px]">
+              <Pressable
+                onPress={pickGroupImage}
+                disabled={imageBusy}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={group?.image_url ? '모임 사진 바꾸기' : '모임 사진 등록하기'}
+                className="flex-row items-center gap-3.5"
+              >
+                <View>
+                  <GroupAvatar name={group?.name} uri={group?.image_url} size="lg" />
+
+                  {/* 누를 수 있다는 표식. 사진이 있으면 사진을 가리지 않게 모서리에 둔다. */}
+                  <View className="absolute -bottom-0.5 -right-0.5 h-6 w-6 items-center justify-center rounded-full border-2 border-surface bg-brand-500">
+                    <Ionicons
+                      name={imageBusy ? 'ellipsis-horizontal' : 'camera'}
+                      size={12}
+                      color="#FFFFFF"
+                    />
+                  </View>
+                </View>
+
+                <Text className="text-[13px] text-ink-muted">
+                  {imageBusy ? '사진을 올리는 중…' : '눌러서 모임 사진 바꾸기'}
+                </Text>
+              </Pressable>
+
               <View className="gap-1.5">
                 <View className="flex-row items-center justify-between">
                   <Text className="text-sm font-semibold text-ink">그룹 이름</Text>

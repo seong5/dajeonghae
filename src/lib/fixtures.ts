@@ -104,6 +104,8 @@ export function buildFixtures(myId: string): Fixtures {
     name,
     description,
     invite_code: inviteCode,
+    // 목업에서는 늘 이니셜 모습이다 — 사진이 붙은 모습은 실제 업로드로만 확인한다.
+    image_url: null,
     plan: 'free',
     created_by: role === 'owner' ? myId : USER.jimin,
     created_at: iso(subDays(now, 30)),
