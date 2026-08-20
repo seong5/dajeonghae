@@ -18,7 +18,9 @@ interface ButtonProps {
 
 const containerByVariant: Record<Variant, string> = {
   primary: 'bg-brand-500 active:bg-brand-600',
-  secondary: 'bg-brand-50 active:bg-brand-100',
+  // 옅은 살구 면(brand-50)만으로는 배경(surface-sunken)에서 버튼으로 안 읽힌다.
+  // 채움과 같은 코랄로 윤곽을 그어 primary 와 "채운 것 / 선만 그린 것" 한 쌍이 되게 한다.
+  secondary: 'bg-brand-50 border border-brand-500 active:bg-brand-100',
   ghost: 'bg-transparent border border-surface-border active:bg-surface-sunken',
   danger: 'bg-transparent border border-brand-200 active:bg-brand-50',
 };
