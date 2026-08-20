@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import { activeFixtures } from '@/lib/fixtures';
 import { supabase } from '@/lib/supabase';
+import { useAuthStore } from '@/stores/authStore';
 import type { Group, GroupRole, Profile } from '@/types/database';
 
 export interface GroupSummary extends Group {
@@ -57,8 +58,10 @@ export const useGroupStore = create<GroupState>((set, get) => ({
 
     set({ loading: true });
     try {
-      const { data: auth } = await supabase.auth.getUser();
-      const userId = auth.user?.id;
+      // getUser() 는 /auth/v1/user 왕복이고, 실패해도 error 를 버려서 "그룹이 없다" 와
+      // 구별되지 않는다. 세션은 authStore 가 이미 들고 있다.
+      // (신원은 RLS 가 서버에서 다시 판정하므로 이 id 는 필터 용도일 뿐이다.)
+      const userId = useAuthStore.getState().session?.user.id;
       if (!userId) {
         set({ groups: [] });
         return;
@@ -73,7 +76,12 @@ export const useGroupStore = create<GroupState>((set, get) => ({
         .eq('user_id', userId)
         .order('joined_at', { ascending: false });
 
-      if (error) throw new Error('그룹을 불러오지 못했어요');
+      if (error) {
+        // 원문을 안 남기면 콘솔에 한국어 한 줄만 남고 원인 흔적이 사라진다.
+        // hint 는 권한 계열(42501)에서 고칠 SQL 을 그대로 알려 준다.
+        console.warn('그룹을 불러오지 못했어요', error.code, error.message, error.hint);
+        throw new Error('그룹을 불러오지 못했어요');
+      }
 
       const groups = (data ?? [])
         .filter((row): row is typeof row & { groups: Group } => row.groups !== null)

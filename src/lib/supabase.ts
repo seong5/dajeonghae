@@ -88,6 +88,63 @@ async function clearChunks(key: string) {
 // 웹에는 SecureStore 가 없다.
 const storage: SupportedStorage = Platform.OS === 'web' ? AsyncStorage : secureStoreAdapter;
 
+// ============================================================
+// 시계 어긋남 재시도 (PGRST303)
+//
+// PostgREST 는 토큰의 iat 를 오차 허용 없이 검사합니다. Auth 가 발급 시각을 찍는 순간과
+// PostgREST 워커가 그것을 검사하는 순간의 시계가 수백 ms 어긋나면, 갓 발급된 토큰이 그
+// 짧은 동안 "미래에 발급된 토큰"(PGRST303) 으로 401 을 받습니다.
+//
+// 왜 호출 지점마다 감싸지 않고 fetch 한 곳에서 잡는가:
+//   원격 edge_logs 에서 실제 사고를 확인했습니다. 토큰 갱신(08:27:52) 직후 같은 토큰으로
+//   나간 5개 요청 중 profiles·notification_queue 등 4개는 200 이었고 group_members 하나만
+//   401 이었습니다. 워커마다 시계가 미세하게 달라 어느 요청이 걸릴지는 매번 다릅니다.
+//   스토어의 조회 지점은 35곳이 넘으므로 지점별 래핑은 반드시 빠뜨리게 됩니다.
+//   또 이 사고의 방아쇠는 로그인이 아니라 TOKEN_REFRESHED 였습니다 — 앱을 켜 둔 채
+//   한 시간이 지나면 언제든 재발합니다. 토큰 수명을 늘려도 갱신마다 확률은 같습니다
+//   (횟수만 줄 뿐이고, 탈퇴한 계정의 토큰이 살아 있는 시간만 길어집니다).
+//
+// 재시도는 정확히 1회. 기기 시계는 무관합니다 — 발급도 검사도 서버 쪽이라 어긋남은
+// NTP 오차 범위입니다. 그래도 실패하면 스토어가 한국어 문구로 던지고, 화면이
+// 「다시 시도」를 내놓습니다.
+// ============================================================
+
+const CLOCK_SKEW_CODE = 'PGRST303';
+const CLOCK_SKEW_RETRY_MS = 1200;
+
+// 타입은 반드시 선언 쪽에 답니다. supabase-js 의 옵션 타입이 `type Fetch = typeof fetch`
+// 라서 이렇게 써야 정확히 맞고, input/init 은 문맥 추론으로 채워집니다.
+const fetchRetryingClockSkew: typeof fetch = async (input, init) => {
+  const first = await fetch(input, init);
+
+  // 시계 어긋남은 PostgREST 의 401 로만 온다. 그 밖의 응답은 본문조차 건드리지 않는다.
+  if (first.status !== 401) return first;
+  // URL 모양에 기대는 검사다. supabase-js 가 new URL('rest/v1', baseUrl) 로 만든다.
+  // 이 가드가 GoTrue(로그인 실패 401)·Storage 를 먼저 걸러 준다.
+  if (typeof input !== 'string' || !input.includes('/rest/v1/')) return first;
+  // Request 객체나 문자열 아닌 body 는 두 번째로 못 보낼 수 있어 손대지 않는다.
+  // (PostgREST 로 나가는 본문은 언제나 JSON 문자열이라 실제로 걸릴 일은 없다.)
+  if (init?.body != null && typeof init.body !== 'string') return first;
+
+  // clone() 은 본문을 소비하지 않는다 — RN 의 whatwg-fetch 는 내부 _bodyInit 을 다시
+  // 감쌀 뿐이다. 여기가 이 응답을 처음 만지는 곳이라 원본은 그대로 호출자에게 넘어간다.
+  const body = await first
+    .clone()
+    .text()
+    .catch(() => '');
+  if (!body.includes(CLOCK_SKEW_CODE)) return first;
+
+  console.warn(
+    `시계 어긋남(${CLOCK_SKEW_CODE}) — ${CLOCK_SKEW_RETRY_MS}ms 뒤 한 번만 다시 보내요`,
+    input,
+  );
+  await new Promise((resolve) => setTimeout(resolve, CLOCK_SKEW_RETRY_MS));
+
+  // Authorization 은 supabase-js 가 우리보다 먼저 넣어 둔 값 그대로다. 같은 토큰을 다시
+  // 보내야 한다 — 서버 시계가 그 토큰의 iat 를 지나가길 기다리는 것이므로.
+  return fetch(input, init);
+};
+
 // env 가 비어 있어도 import 단계에서 죽지 않게 자리표시자를 넣는다.
 // 이 값으로 실제 요청이 나가는 일은 없다 — 앱이 "설정이 필요해요" 화면에서 멈추기 때문.
 export const supabase = createClient<Database>(
@@ -103,6 +160,7 @@ export const supabase = createClient<Database>(
       // 네이티브에서는 PKCE 가 권장 흐름이다.
       flowType: 'pkce',
     },
+    global: { fetch: fetchRetryingClockSkew },
   },
 );
 
@@ -130,32 +188,4 @@ export function stopSessionAutoRefresh() {
   appStateSubscription?.remove();
   appStateSubscription = null;
   supabase.auth.stopAutoRefresh();
-}
-
-// ============================================================
-// 시계 어긋남 재시도
-//
-// PostgREST 는 토큰의 iat 를 오차 허용 없이 검사합니다. Auth 가 토큰에 발급 시각을
-// 찍는 순간과 PostgREST 가 그것을 검사하는 순간의 시계가 수백 ms 어긋나면,
-// 갓 발급된 토큰이 그 짧은 동안 "미래에 발급된 토큰"(PGRST303 · JWT issued at future)
-// 으로 거부됩니다. 로그인·토큰 갱신 직후 첫 요청만 간헐적으로 걸립니다.
-// 초 경계를 넘길 만큼만 쉬었다가 한 번 더 보내면 지나갑니다.
-//
-// 지금은 authStore.refreshProfile 만 씁니다. 로그인 직후 함께 나가는 다른 조회
-// (groupStore.fetchGroups · notificationStore 등)에서도 같은 401 이 보이면
-// 그 호출을 이 헬퍼로 감싸면 됩니다.
-// ============================================================
-
-const CLOCK_SKEW_CODE = 'PGRST303';
-const CLOCK_SKEW_RETRY_MS = 1200;
-
-/** run 은 매번 새 쿼리 빌더를 만들어 돌려줘야 한다 (빌더는 한 번만 await 할 수 있다). */
-export async function retryOnClockSkew<T extends { error: { code: string } | null }>(
-  run: () => PromiseLike<T>,
-): Promise<T> {
-  const first = await run();
-  if (first.error?.code !== CLOCK_SKEW_CODE) return first;
-
-  await new Promise((resolve) => setTimeout(resolve, CLOCK_SKEW_RETRY_MS));
-  return run();
 }

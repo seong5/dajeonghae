@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import type { Session } from '@supabase/supabase-js';
 
 import { env } from '@/lib/env';
-import { retryOnClockSkew, startSessionAutoRefresh, supabase } from '@/lib/supabase';
+import { startSessionAutoRefresh, supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
 // ============================================================
@@ -218,9 +218,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const userId = get().session?.user.id;
     if (!userId) return;
 
-    const { data, error } = await retryOnClockSkew(() =>
-      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
-    );
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();
 
     if (error) {
       console.warn('프로필을 불러오지 못했어요', error.code, error.message);

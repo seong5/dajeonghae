@@ -75,7 +75,11 @@ export const useEventStore = create<EventState>((set) => ({
         .gt('ends_at', from.toISOString())
         .order('starts_at', { ascending: true });
 
-      if (error) throw new Error('일정을 불러오지 못했어요');
+      if (error) {
+        // 원문을 안 남기면 콘솔에 한국어 한 줄만 남고 원인 흔적이 사라진다.
+        console.warn('일정을 불러오지 못했어요', error.code, error.message, error.hint);
+        throw new Error('일정을 불러오지 못했어요');
+      }
 
       set({
         events: data ?? [],

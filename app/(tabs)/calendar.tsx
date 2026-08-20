@@ -20,10 +20,24 @@ export default function CalendarScreen() {
   const [month, setMonth] = useState(() => new Date());
   const [selected, setSelected] = useState(() => new Date());
 
+  // 스토어는 실패하면 던진다. 잡지 않으면 uncaught rejection 이 되고, 그냥 삼키면
+  // "이 달은 비었다" 는 거짓말이 된다 — 둘을 구별한다. (홈 화면과 같은 처방)
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      await fetchMonth(month);
+      setLoadFailed(false);
+    } catch {
+      // 원인은 eventStore 가 이미 console.warn 으로 남겼다.
+      setLoadFailed(true);
+    }
+  }, [fetchMonth, month]);
+
   useFocusEffect(
     useCallback(() => {
-      void fetchMonth(month);
-    }, [fetchMonth, month]),
+      void load();
+    }, [load]),
   );
 
   const conflicting = useMemo(() => findOverlaps(events), [events]);
@@ -80,9 +94,11 @@ export default function CalendarScreen() {
 
       {loading && events.length === 0 ? (
         <Loading />
+      ) : loadFailed && events.length === 0 ? (
+        <EmptyMonth failed onAction={() => void load()} />
       ) : events.length === 0 ? (
         // 그 달이 통째로 비었을 때. 그리드는 그대로 두고 아래만 바꾼다.
-        <EmptyMonth onAdd={() => router.push('/event/new')} />
+        <EmptyMonth onAction={() => router.push('/event/new')} />
       ) : (
         <ScrollView
           className="flex-1"
@@ -142,15 +158,29 @@ export default function CalendarScreen() {
   );
 }
 
-function EmptyMonth({ onAdd }: { onAdd: () => void }) {
+/** 달이 비었을 때. failed 면 "못 불러왔다" 쪽으로 얼굴을 바꾼다. */
+function EmptyMonth({ failed = false, onAction }: { failed?: boolean; onAction: () => void }) {
   return (
     <View className="flex-1 items-center justify-center gap-3.5 px-10 pb-20">
-      <Ionicons name="calendar-outline" size={48} color="#FFC7B8" />
-      <Text className="text-lg font-bold text-ink">이 달은 아직 비어 있어요</Text>
-      <Text className="text-center text-sm leading-6 text-ink-muted">
-        그룹에서 정해진 일정이 여기 모여요.{'\n'}직접 일정을 넣을 수도 있어요.
+      <Ionicons
+        name={failed ? 'cloud-offline-outline' : 'calendar-outline'}
+        size={48}
+        color="#FFC7B8"
+      />
+      <Text className="text-lg font-bold text-ink">
+        {failed ? '일정을 불러오지 못했어요' : '이 달은 아직 비어 있어요'}
       </Text>
-      <Button label="일정 추가하기" variant="secondary" onPress={onAdd} className="mt-1" />
+      <Text className="text-center text-sm leading-6 text-ink-muted">
+        {failed
+          ? `잠깐 연결이 흔들렸나 봐요.\n조금 뒤에 다시 시도해 주세요.`
+          : `그룹에서 정해진 일정이 여기 모여요.\n직접 일정을 넣을 수도 있어요.`}
+      </Text>
+      <Button
+        label={failed ? '다시 시도' : '일정 추가하기'}
+        variant="secondary"
+        onPress={onAction}
+        className="mt-1"
+      />
     </View>
   );
 }

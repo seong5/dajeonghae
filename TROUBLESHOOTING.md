@@ -3,9 +3,196 @@
 겪은 에러를 **원인까지 파서** 남기는 기록입니다. "이렇게 했더니 됐다" 가 아니라
 "왜 그랬는지" 를 씁니다. 근거(로그 · 라이브러리 코드 · 스펙)를 같이 남겨 주세요.
 
-> 2026-08-17 이전 사례들(실시간 채널 이름 겹침 · `JWT issued at future`)은
-> 지금 **노션 「다정해」 페이지의 🐛 이슈/트러블슈팅 토글**에만 있습니다.
+> 2026-08-17 이전의 **실시간 채널 이름 겹침** 사례는 아직
+> **노션 「다정해」 페이지의 🐛 이슈/트러블슈팅 토글**에만 있습니다.
 > 이 파일로 옮겨 오는 게 맞지만 아직 안 했습니다.
+> (같이 적혀 있던 `JWT issued at future` 는 아래 「토큰 갱신 직후…」 항목이 이어받았습니다.)
+
+---
+
+## 토큰 갱신 직후 아무 조회나 401 로 튕기던 문제 (PGRST303)
+
+| | |
+| --- | --- |
+| 발견 | 2026-08-19 · 시뮬레이터를 켜 둔 채 작업하다 홈에서 uncaught rejection 이 떠서 |
+| 심각도 | 중 — 데이터는 안 새지만 앱을 오래 켜 두면 아무 화면에서나 무작위로 터진다 |
+| 고친 곳 | `src/lib/supabase.ts` · 조회 스토어 3개 · `app/(tabs)/index.tsx` · `app/(tabs)/calendar.tsx` |
+| 상태 | 해결 (완화 + 실패 UX. 근본 원인은 서버 쪽 시계라 없앨 수 없음) |
+
+### 1. 증상
+
+```
+[Error: Uncaught (in promise, id: 0) Error: 그룹을 불러오지 못했어요]
+src/stores/groupStore.ts:76
+```
+
+문구만 있고 원인이 없습니다. `groupStore` 가 원본 `error` 를 버리고 한국어 문구만 던졌기
+때문에 **앱 로그에는 아무 단서도 없었습니다.** 원인은 서버 로그에서 나왔습니다.
+
+### 2. 원인 — PostgREST 는 `iat` 를 오차 허용 없이 검사한다
+
+원격 `edge_logs` 에서 사고 순간을 그대로 찾았습니다.
+
+```
+08:27:52.408  POST /auth/v1/token?grant_type=refresh_token  → 200
+              발급된 토큰   payload.issued_at  = 1787128073 = 08:27:53 UTC
+                           payload.expires_at = 1787131673 (= iat + 3600)
+08:27:53.589  GET  /auth/v1/user                → 200
+08:27:53.590  GET  /rest/v1/profiles            → 200
+08:27:53.592  GET  /rest/v1/notification_queue  → 200
+08:27:53.608  GET  /rest/v1/profiles            → 200
+08:27:53.651  GET  /rest/v1/group_members?select=role,groups(*)&user_id=eq.… → 401
+              response.headers.proxy_status = "PostgREST; error=PGRST303"
+```
+
+Auth 가 토큰에 `iat` 를 찍는 순간과 PostgREST 워커가 그것을 자기 시계와 비교하는 순간이
+수백 ms 어긋나면, 갓 발급된 토큰이 그 짧은 동안 **"미래에 발급된 토큰"**
+(`PGRST303 · JWT issued at future`) 으로 거부됩니다.
+
+RLS·스키마·임베드 문법은 **전부 무관**합니다. 원격 `pg_policies` 도 확인했습니다 —
+`group_members`/`groups` 의 SELECT 는 `security definer` 헬퍼 `is_group_member()` 경유라
+재귀도 없습니다.
+
+**로그가 알려 준 것 둘.** 이게 처방을 바꿨습니다.
+
+1. **방아쇠는 로그인이 아니라 `TOKEN_REFRESHED` 였습니다.** 앱을 켜 둔 채 한 시간 뒤
+   자동 갱신이 돌 때. 즉 "로그인 직후" 만 막으면 부족합니다.
+2. **같은 토큰으로 같은 60ms 안에 나간 5개 요청 중 하나만 401 이었습니다.** 워커
+   인스턴스마다 시계가 미세하게 다릅니다. 08-18 로그에서는 `profiles` 와
+   `decision_plans` 가 걸렸습니다. **어느 조회가 걸릴지 예측할 수 없습니다.**
+
+### 3. 왜 토큰 수명을 늘리는 게 답이 아닌가
+
+가장 먼저 떠오르는 처방이지만 틀립니다. PGRST303 은 토큰이 **짧아서** 나는 게 아니라
+**발급되는 순간**에 납니다.
+
+- 3600초 → 7200초로 늘리면 갱신 횟수가 절반이 되어 주사위를 절반만 굴릴 뿐,
+  **한 번의 갱신마다 걸릴 확률은 똑같습니다.** 로그인 직후 첫 발급은 수명과 무관합니다.
+- 줄이면 확실히 나빠집니다. 300초면 시간당 갱신이 1회 → 12회, **같은 버그를 12배 자주**
+  만납니다.
+- 늘리는 데는 이 앱에 구체적인 값이 있습니다. `src/stores/authStore.ts` 의 `deleteAccount`
+  주석대로 **탈퇴한 계정의 JWT 는 만료 전까지 형식상 유효**합니다. 수명을 늘리면 그 창이
+  그대로 길어집니다. (멤버 내보내기는 무관합니다 — RLS 의 `is_group_member()` 가 요청마다
+  실제 DB 행을 다시 보므로 즉시 반영됩니다. **JWT 수명이 여유가 되는 건 계정 삭제뿐입니다.**)
+
+→ **`3600` 유지.** 갱신 시점은 auth-js 가 정합니다 —
+`AUTO_REFRESH_TICK_DURATION_MS = 30초` × `AUTO_REFRESH_TICK_THRESHOLD = 3`
+(`@supabase/auth-js/dist/module/lib/constants.js:3-10`), 즉 만료 90초 전입니다.
+
+### 4. 해결 — 호출 지점이 아니라 `fetch` 한 곳에서 다시 보낸다
+
+`src/lib/supabase.ts` 에는 원래 `retryOnClockSkew` 헬퍼가 있었고, 주석이
+"다른 조회에서도 같은 401 이 보이면 그 호출을 이 헬퍼로 감싸면 된다" 고 안내했습니다.
+**로그를 보면 그 처방은 부족합니다** — 스토어의 supabase 호출은 35곳이 넘고, 어느 것이
+걸릴지 모르니 반드시 빠뜨리게 됩니다.
+
+그래서 `createClient` 의 `global.fetch` 를 갈아끼웠습니다.
+
+```ts
+const fetchRetryingClockSkew: typeof fetch = async (input, init) => {
+  const first = await fetch(input, init);
+  if (first.status !== 401) return first;
+  if (typeof input !== 'string' || !input.includes('/rest/v1/')) return first;
+  if (init?.body != null && typeof init.body !== 'string') return first;
+
+  const body = await first.clone().text().catch(() => '');
+  if (!body.includes('PGRST303')) return first;
+
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  return fetch(input, init);   // 같은 토큰을 다시 보낸다
+};
+```
+
+근거로 확인한 것:
+
+| 확인할 것 | 근거 |
+| --- | --- |
+| 이 fetch 가 PostgREST 를 덮는가 | `supabase-js/dist/index.mjs:666-687` — `auth`·`rest`·`storage`·`functions` 가 전부 `settings.global.fetch` 를 쓴다 |
+| 재시도가 **같은 토큰**을 보내는가 | 같은 파일 `:332-354` `fetchWithAuth` 가 **우리 fetch 를 부르기 전에** Authorization 을 확정한다. `init` 재사용 = 같은 토큰 |
+| `clone()` 이 본문을 소비하지 않는가 | RN 의 fetch 는 whatwg-fetch 폴리필(`react-native/Libraries/Network/fetch.js:15`)이고 그 `clone`(`whatwg-fetch/dist/fetch.umd.js:491`)은 내부 `_bodyInit` 을 **다시 감싸기만** 한다 |
+
+**같은 토큰을 다시 보내는 게 핵심입니다.** 새로 발급받으면 `iat` 가 또 미래가 됩니다.
+우리가 기다리는 건 서버 시계가 그 토큰의 `iat` 를 지나가는 것입니다.
+
+`auth` 요청 오염은 두 겹으로 막았습니다 — `/rest/v1/` URL 가드가 GoTrue·Storage 를 먼저
+걸러 내고, 설령 통과해도 `PGRST303` 은 PostgREST 만 내는 코드입니다. 만료된 refresh token 의
+401 은 `{"code":"refresh_token_not_found"}` 이라 걸리지 않습니다.
+
+POST 재시도도 안전합니다. PGRST303 은 PostgREST 가 **쿼리를 실행하기 전에** JWT 검사
+단계에서 거절하는 것이라 `cast_vote`·`create_group` 을 다시 보내도 이중 실행이 아닙니다.
+오히려 투표가 시계 때문에 실패하는 게 더 아픕니다.
+
+`retryOnClockSkew` 는 삭제했습니다. 남겨 두면 이중 재시도(최악 3.6초)가 되고, "새 조회는
+이걸로 감싸야 하나?" 하는 판단이 계속 남습니다 — 전역 처리의 요점이 그 판단을 없애는 것입니다.
+
+### 5. 재시도는 완화일 뿐이다 — 그래서 두 가지를 더 했다
+
+**원인이 콘솔에 남게.** 이번에 원인을 못 본 이유가 그것이었습니다. 조회 3곳에서
+던지기 직전에 원본을 찍습니다 (`authStore` 에 이미 있던 패턴).
+
+```ts
+console.warn('그룹을 불러오지 못했어요', error.code, error.message, error.hint);
+```
+
+`hint` 까지 넣은 건 postgrest-js 자신의 주석 권고입니다 — 권한 계열(42501)에서 고칠 SQL 을
+그대로 알려 주는데 `message` 만 찍으면 가려집니다.
+
+`{ cause }` 는 쓰지 않았습니다. RN 의 LogBox·Metro 콘솔은 `message` 와 stack 만 찍습니다.
+읽어 줄 리포터가 없는 지금은 정보를 남기는 게 아니라 **묻는** 것입니다.
+
+**화면이 거짓말하지 않게.** `app/(tabs)/index.tsx` 의 `void fetchGroups();` 에 catch 가
+없어서 uncaught rejection 이 났습니다 (바로 아래 `fetchNotifications()` 에는 있었습니다).
+그렇다고 그냥 삼키면 그룹이 있는 사람에게 **"아직 그룹이 없어요"** 를 보여 주게 됩니다 —
+지금 증상보다 나쁜 실패 모드입니다. 그래서 `loadFailed` 로 구별하고,
+`EmptyState` 에 `action?: ReactNode` 슬롯을 더해 「다시 시도」를 답니다.
+`app/(tabs)/calendar.tsx` 도 같은 결함이라 같이 고쳤습니다.
+
+목록이 이미 차 있을 때 새로고침이 실패하면 **조용히 둡니다** — `ListEmptyComponent` 는
+목록이 비었을 때만 그려지므로 자연히 그렇게 됩니다.
+
+### ⚠️ 곁다리로 잡은 것 — `getUser()` 가 네트워크 실패를 "그룹 없음" 으로 둔갑시키고 있었다
+
+`fetchGroups` 는 `supabase.auth.getUser()` 로 내 id 를 얻고 있었습니다. 이건 `/auth/v1/user`
+**네트워크 왕복**이고(위 로그의 `08:27:53.589` 가 이것), 홈 탭에 포커스될 때마다 나갑니다.
+그런데 실패하면 `error` 는 버려지고 `user: null` 이 되어 **에러 없이 빈 목록**이 됩니다.
+세션은 `authStore` 가 이미 들고 있으므로 그걸 씁니다.
+
+```ts
+const userId = useAuthStore.getState().session?.user.id;
+```
+
+신원은 어차피 RLS 가 서버에서 다시 판정하므로 이 id 는 필터 용도일 뿐입니다.
+나머지 `getUser()` 7곳은 전부 사용자 동작에 붙은 쓰기 경로라 그대로 뒀습니다.
+
+### 6. 전역 안전망을 안 넣은 이유
+
+- **expo-router 의 `ErrorBoundary` 는 이 버그를 못 잡습니다.** 렌더 예외만 받는 React
+  에러 경계라 promise rejection 과 무관합니다.
+- **전역 unhandled rejection 핸들러도 불필요합니다.** 콘솔에 뜬
+  `Uncaught (in promise, id: 0)` 자체가 **RN 이 이미 갖고 있는 rejection tracker** 의
+  출력입니다. 얹으면 개발 중엔 중복 로그, 배포 빌드엔 보낼 곳도 없는 죽은 코드가 됩니다.
+
+진짜 필요한 건 **에러를 삼키지 않는 화면**이었습니다.
+
+### 7. 검증
+
+- `npm run typecheck` ✅
+- **미검증**: 실제 PGRST303 재현. 서버 워커 시계가 어긋나야 나는 것이라 마음대로 만들 수
+  없습니다. `fetchRetryingClockSkew` 안에 "첫 요청은 무조건 401 + `{"code":"PGRST303"}` 인
+  척한다" 를 임시로 넣어 ① 1.2초 뒤 재시도 ② 두 번째 응답으로 화면이 채워짐
+  ③ uncaught 안 뜸 을 확인하고 되돌리는 방법이 있습니다.
+- **미검증**: 실패 UI. 비행기 모드로 홈·캘린더를 열어 🌧️ 안내와 「다시 시도」가 나오는지,
+  목록이 이미 있을 때는 조용히 지나가는지, 틀린 비밀번호 로그인이 1.2초 늦어지지 않는지.
+- 목업 모드에서는 `activeFixtures()` 가드가 supabase 를 아예 안 타므로 **끄고** 봐야 합니다.
+
+### 8. 감수한 비용
+
+| 비용 | 설명 |
+| --- | --- |
+| 401 마다 본문 1회 읽기 | 401 일 때만, 그것도 `/rest/v1/` 요청만. clone 은 문자열 재포장이라 사실상 공짜 |
+| `/rest/v1/` 문자열 검사 | URL 모양에 기댄다. supabase-js 가 `new URL('rest/v1', baseUrl)` 로 만들지만(`dist/index.mjs:680`) 메이저 업그레이드 때 확인할 지점 |
+| 최악 1.2초 지연 | 회복 불가능한 401 도 한 번은 기다린다. 2회로 늘리지 않은 이유 — 그다음은 사람이 누르는 「다시 시도」가 받는다 |
+| 완화일 뿐 | 워커 시계가 1.2초 넘게 밀리면 여전히 실패한다. 그래서 5절의 로그·UX 가 필수다 |
 
 ---
 

@@ -18,20 +18,34 @@ export default function MyGroupsScreen() {
   const fetchNotifications = useNotificationStore((state) => state.fetchNotifications);
 
   const [refreshing, setRefreshing] = useState(false);
+  // 스토어는 실패하면 던지고 목록은 그대로 둔다. 그래서 "아직 없다" 와 "못 불러왔다" 가
+  // 화면에서 똑같아 보인다 — 후자는 「그룹 만들기」를 권할 자리가 아니므로 구별한다.
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      await fetchGroups();
+      setLoadFailed(false);
+    } catch {
+      // 원인은 스토어가 이미 console.warn 으로 남겼다. 여기서는 화면만 바꾼다.
+      setLoadFailed(true);
+    }
+  }, [fetchGroups]);
 
   // 그룹을 만들거나 참여한 뒤 돌아오면 다시 읽는다.
   // 헤더의 알림 배지도 이 화면에 올 때 같이 맞춘다.
   useFocusEffect(
     useCallback(() => {
-      void fetchGroups();
+      void load();
       void fetchNotifications().catch(() => undefined);
-    }, [fetchGroups, fetchNotifications]),
+    }, [load, fetchNotifications]),
   );
 
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      await fetchGroups();
+      // load 가 이미 삼키므로 여기서 또 잡을 필요는 없다.
+      await load();
     } finally {
       setRefreshing(false);
     }
@@ -73,6 +87,22 @@ export default function MyGroupsScreen() {
         ListEmptyComponent={
           firstLoad ? (
             <Loading />
+          ) : loadFailed ? (
+            // 목록이 이미 차 있으면 ListEmptyComponent 자체가 안 그려진다 —
+            // 새로고침이 실패해도 읽어 둔 그룹은 그대로 남는다.
+            <EmptyState
+              emoji="🌧️"
+              title="그룹을 불러오지 못했어요"
+              description={'잠깐 연결이 흔들렸나 봐요.\n조금 뒤에 다시 시도해 주세요.'}
+              action={
+                <Button
+                  label="다시 시도"
+                  variant="secondary"
+                  loading={loading}
+                  onPress={() => void load()}
+                />
+              }
+            />
           ) : (
             <EmptyState
               emoji="👋"
