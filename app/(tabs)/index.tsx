@@ -1,20 +1,42 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { FlatList, RefreshControl, Text, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
-import { Button, Card, EmptyState, Loading, Screen } from '@/components/ui';
-import { greetingLead } from '@/lib/format';
-import { useAuthStore } from '@/stores/authStore';
-import { useGroupStore, type GroupSummary } from '@/stores/groupStore';
+import { NoPlans } from '@/components/NoPlans';
+import { Button, EmptyState, Loading } from '@/components/ui';
+import { dayKey } from '@/features/calendar/MonthGrid';
+import { GroupRow, HomeHeader, NoUpcoming, TaskList, UpcomingCard, toTasks } from '@/features/home';
+import { toDate } from '@/lib/format';
+import { useEventStore } from '@/stores/eventStore';
+import { useGroupStore } from '@/stores/groupStore';
 import { useNotificationStore } from '@/stores/notificationStore';
+import { usePlanStore } from '@/stores/planStore';
 
-export default function MyGroupsScreen() {
+// ============================================================
+// 홈.
+//
+// 그룹 목록이 아니라 "지금 내 상황" 입니다 — 앱을 여는 흔한 이유가 "언제 어디였지?" 와
+// "내가 눌러야 할 게 있나" 라서, 다가오는 약속과 할 일이 먼저 오고 그룹은 이동 수단으로
+// 맨 아래에 한 줄씩 눕습니다.
+//
+// 세 조회가 각각 독립적으로 실패해도 나머지는 살아 있어야 합니다. 그래서 스토어 셋이
+// 전부 실패를 삼키거나(upcoming·tasks) 화면이 구별해서 받습니다(groups).
+// ============================================================
+
+export default function HomeScreen() {
   const router = useRouter();
-  const profile = useAuthStore((state) => state.profile);
+
   const groups = useGroupStore((state) => state.groups);
   const loading = useGroupStore((state) => state.loading);
   const fetchGroups = useGroupStore((state) => state.fetchGroups);
+
+  const upcoming = useEventStore((state) => state.upcoming);
+  const fetchUpcoming = useEventStore((state) => state.fetchUpcoming);
+
+  const openPlans = usePlanStore((state) => state.openPlans);
+  const fetchMyTasks = usePlanStore((state) => state.fetchMyTasks);
+
   const fetchNotifications = useNotificationStore((state) => state.fetchNotifications);
 
   const [refreshing, setRefreshing] = useState(false);
@@ -32,64 +54,99 @@ export default function MyGroupsScreen() {
     }
   }, [fetchGroups]);
 
-  // 그룹을 만들거나 참여한 뒤 돌아오면 다시 읽는다.
-  // 헤더의 알림 배지도 이 화면에 올 때 같이 맞춘다.
+  const loadAll = useCallback(async () => {
+    await Promise.all([
+      load(),
+      fetchNotifications().catch(() => undefined),
+      fetchUpcoming().catch(() => undefined),
+      fetchMyTasks().catch(() => undefined),
+    ]);
+  }, [load, fetchNotifications, fetchUpcoming, fetchMyTasks]);
+
   useFocusEffect(
     useCallback(() => {
-      void load();
-      void fetchNotifications().catch(() => undefined);
-    }, [load, fetchNotifications]),
+      void loadAll();
+    }, [loadAll]),
   );
 
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      // load 가 이미 삼키므로 여기서 또 잡을 필요는 없다.
-      await load();
+      await loadAll();
     } finally {
       setRefreshing(false);
     }
   };
 
+  // 무엇이 "내 할 일" 인지는 방장 여부까지 봐야 해서 순수 함수로 빼 뒀다.
+  const tasks = useMemo(() => toTasks(openPlans, groups), [openPlans, groups]);
+
   const firstLoad = loading && groups.length === 0;
 
   return (
-    <Screen edges={['left', 'right']}>
-      <FlatList
-        data={groups}
-        keyExtractor={(group) => group.id}
-        contentContainerClassName="gap-3 pb-28 pt-2"
+    <View className="flex-1 bg-surface-sunken">
+      <HomeHeader />
+
+      <ScrollView
+        contentContainerClassName="gap-[22px] px-5 pb-4 pt-2"
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F4603C" />
         }
-        ListHeaderComponent={
-          // 로그인 화면(login.tsx)과 같은 골격·같은 강조를 쓰되, 앞부분만 시간대로 바꾼다.
-          // 로그인은 처음 만나는 브랜드 선언이라 태그라인 원문을 그대로 두고,
-          // 홈은 매일 보는 인사라 그날 그 시간에 할 법한 고민을 건넨다.
-          <Text className="pb-3 text-[17px] leading-6 text-ink-muted">
-            {profile?.nickname ? `${profile.nickname}님,\n` : ''}
-            {greetingLead()},{' '}
-            {/* 앞 세 글자는 로고 그대로 — 다·해는 먹색, 정은 코랄(Wordmark 와 같은 brand-500).
-                어미 「요」만 문장 톤(ink-muted)으로 낮춰, 로고가 문장 안에 얹힌 것처럼 읽히게 한다.
-                brand-500 은 배경(#FFF9F6) 대비 3.06:1 로 본문 기준(4.5)에 못 미치지만,
-                브랜드 색을 로고와 어긋나게 두지 않기로 한 선택이다
-                (tailwind.config.js 의 brand-500 주석과 같은 판단). 한 글자짜리 장식이고
-                문장의 뜻은 나머지 글자로 읽힌다. */}
-            <Text className="font-semibold">
-              <Text className="text-ink">다</Text>
-              <Text className="text-brand-500">정</Text>
-              <Text className="text-ink">해</Text>
-              <Text className="text-ink-muted">요</Text>
-            </Text>
-          </Text>
-        }
-        ListEmptyComponent={
-          firstLoad ? (
+      >
+        <View className="gap-3">
+          <SectionTitle
+            action={
+              upcoming ? (
+                <SectionLink label="전체 보기" onPress={() => router.push('/(tabs)/calendar')} />
+              ) : null
+            }
+          >
+            다가오는 약속
+          </SectionTitle>
+
+          {upcoming ? (
+            <UpcomingCard
+              event={upcoming}
+              onPress={() =>
+                router.push({
+                  pathname: '/(tabs)/calendar',
+                  // ISO 문자열을 자르면 UTC 날짜가 나온다 — 새벽 약속이 하루 앞으로 밀린다.
+                  params: { date: dayKey(toDate(upcoming.starts_at)) },
+                })
+              }
+            />
+          ) : (
+            <NoUpcoming />
+          )}
+        </View>
+
+        <View className="gap-3">
+          <SectionTitle count={tasks.length}>내가 할 일</SectionTitle>
+
+          {tasks.length === 0 ? (
+            <NoPlans description={'그룹에 들어가서 "어디서 만날까?"\n하나 올려 볼까요?'} />
+          ) : (
+            <TaskList
+              tasks={tasks}
+              onPress={(task) =>
+                router.push({
+                  pathname: '/group/[id]/plan/[planId]',
+                  params: { id: task.groupId, planId: task.planId },
+                })
+              }
+            />
+          )}
+        </View>
+
+        <View className="gap-3">
+          <SectionTitle muted={groups.length > 0 ? String(groups.length) : undefined}>
+            내 그룹
+          </SectionTitle>
+
+          {firstLoad ? (
             <Loading />
-          ) : loadFailed ? (
-            // 목록이 이미 차 있으면 ListEmptyComponent 자체가 안 그려진다 —
-            // 새로고침이 실패해도 읽어 둔 그룹은 그대로 남는다.
+          ) : loadFailed && groups.length === 0 ? (
             <EmptyState
               emoji="🌧️"
               title="그룹을 불러오지 못했어요"
@@ -103,23 +160,28 @@ export default function MyGroupsScreen() {
                 />
               }
             />
-          ) : (
+          ) : groups.length === 0 ? (
             <EmptyState
               emoji="👋"
               title="아직 그룹이 없어요"
               description={'친구들과 만날 그룹을 만들거나,\n받은 초대코드로 들어가 보세요.'}
             />
-          )
-        }
-        renderItem={({ item }) => (
-          <GroupCard
-            group={item}
-            onPress={() => router.push({ pathname: '/group/[id]', params: { id: item.id } })}
-          />
-        )}
-      />
+          ) : (
+            <View className="gap-2">
+              {groups.map((group) => (
+                <GroupRow
+                  key={group.id}
+                  group={group}
+                  onPress={() => router.push({ pathname: '/group/[id]', params: { id: group.id } })}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      </ScrollView>
 
-      <View className="absolute bottom-6 left-5 right-5 flex-row gap-2">
+      {/* 떠 있던 버튼을 탭바 위 고정 자리로 내렸다 — 마지막 그룹 카드를 덮고 있었다. */}
+      <View className="flex-row gap-2.5 px-5 pb-2 pt-3">
         <Button
           label="그룹 만들기"
           className="flex-1"
@@ -135,34 +197,50 @@ export default function MyGroupsScreen() {
           onPress={() => router.push('/join')}
         />
       </View>
-    </Screen>
+    </View>
   );
 }
 
-function GroupCard({ group, onPress }: { group: GroupSummary; onPress: () => void }) {
+/** 섹션 이름 + (개수 알약 | 옅은 숫자 | 오른쪽 링크). 셋 다 선택이다. */
+function SectionTitle({
+  children,
+  count,
+  muted,
+  action,
+}: {
+  children: string;
+  count?: number;
+  muted?: string;
+  action?: React.ReactNode;
+}) {
   return (
-    <Card onPress={onPress}>
-      <View className="flex-row items-center gap-3">
-        <View className="h-11 w-11 items-center justify-center rounded-2xl bg-brand-100">
-          <Text className="text-lg">{group.name.trim().charAt(0) || '🍀'}</Text>
-        </View>
+    <View className="flex-row items-center gap-2">
+      <Text className="text-sm font-bold text-ink" accessibilityRole="header">
+        {children}
+      </Text>
 
-        <View className="flex-1 gap-0.5">
-          <View className="flex-row items-center gap-1.5">
-            <Text className="text-base font-semibold text-ink" numberOfLines={1}>
-              {group.name}
-            </Text>
-            {group.role === 'owner' ? (
-              <Ionicons name="star" size={13} color="#F4603C" />
-            ) : null}
-          </View>
-          <Text className="text-xs text-ink-subtle" numberOfLines={1}>
-            {group.description?.trim() || `초대코드 ${group.invite_code}`}
-          </Text>
+      {count ? (
+        <View className="rounded-full bg-brand-500 px-2 py-0.5">
+          <Text className="text-[11px] font-bold text-white">{count}</Text>
         </View>
+      ) : null}
 
-        <Ionicons name="chevron-forward" size={18} color="#898F9A" />
-      </View>
-    </Card>
+      {muted ? <Text className="text-sm text-ink-subtle">{muted}</Text> : null}
+
+      {action ? (
+        <>
+          <View className="flex-1" />
+          {action}
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+function SectionLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={12} accessibilityRole="button">
+      <Text className="text-[13px] text-ink-muted">{label}</Text>
+    </Pressable>
   );
 }

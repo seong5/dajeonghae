@@ -52,6 +52,18 @@ export interface PlanSummary extends DecisionPlan {
 /** plan_vote_progress 뷰에서 plan_id 를 뺀 나머지. */
 export type PlanProgress = Omit<PlanVoteProgress, 'plan_id'>;
 
+/**
+ * 그룹을 가로질러 읽은, 아직 안 끝난 정하기.
+ *
+ * 홈의 「내가 할 일」이 쓴다. 어느 그룹 것인지 말해 줘야 해서 그룹 이름을 같이 들고 온다.
+ * 무엇이 "내 할 일" 인지 판정하는 규칙은 여기 두지 않는다 —
+ * 방장 여부를 봐야 해서 groupStore 가 필요하고, 그건 화면 쪽(features/home/tasks.ts) 일이다.
+ */
+export interface OpenPlan extends DecisionPlan {
+  group: { name: string } | null;
+  progress: PlanProgress | null;
+}
+
 export interface PlanDetail {
   plan: DecisionPlan;
   options: PlanOptionWithStats[];
@@ -93,8 +105,12 @@ interface PlanState {
   plansByGroup: Record<string, PlanSummary[]>;
   detailByPlan: Record<string, PlanDetail>;
   loadingPlanIds: string[];
+  /** 내가 속한 모든 그룹의 open·tie 정하기. 홈에서만 쓴다. */
+  openPlans: OpenPlan[];
 
   fetchPlans: (groupId: string) => Promise<void>;
+  /** 홈 전용. plansByGroup 은 그룹에 들어가야 채워지므로 이걸로는 답이 안 나온다. */
+  fetchMyTasks: () => Promise<void>;
   createPlan: (input: CreatePlanInput) => Promise<DecisionPlan>;
   cancelPlan: (planId: string, groupId: string) => Promise<void>;
   /** 생성자 또는 방장만 (rls.sql 「plans: 생성자 또는 방장만 수정」). open·tie 에서만 부른다. */
@@ -120,6 +136,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
   plansByGroup: {},
   detailByPlan: {},
   loadingPlanIds: [],
+  openPlans: [],
 
   fetchPlans: async (groupId) => {
     const fixtures = activeFixtures();
@@ -151,6 +168,48 @@ export const usePlanStore = create<PlanState>((set, get) => ({
         })),
       },
     }));
+  },
+
+  fetchMyTasks: async () => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      const groupName = new Map(fixtures.groups.map((group) => [group.id, group.name]));
+      set({
+        openPlans: Object.values(fixtures.plansByGroup)
+          .flat()
+          .filter((plan) => plan.status === 'open' || plan.status === 'tie')
+          .sort((a, b) => a.closes_at.localeCompare(b.closes_at))
+          .map((plan) => ({
+            ...plan,
+            group: { name: groupName.get(plan.group_id) ?? '' },
+          })),
+      });
+      return;
+    }
+
+    // RLS 가 내 그룹으로 이미 제한한다 — group_id 목록을 앱에서 만들 필요가 없다.
+    // 한 줄 리터럴이어야 supabase-js 가 결과 타입을 추론한다.
+    const { data, error } = await supabase
+      .from('decision_plans')
+      .select('*, group:groups(name)')
+      .in('status', ['open', 'tie'])
+      .order('closes_at', { ascending: true });
+
+    if (error) {
+      // 홈의 한 섹션일 뿐이라 던지지 않는다.
+      console.warn('할 일을 불러오지 못했어요', error.code, error.message, error.hint);
+      return;
+    }
+
+    const plans = data ?? [];
+    const progressByPlan = await fetchProgress(plans);
+
+    set({
+      openPlans: plans.map((plan) => ({
+        ...plan,
+        progress: progressByPlan.get(plan.id) ?? null,
+      })),
+    });
   },
 
   createPlan: async (input) => {

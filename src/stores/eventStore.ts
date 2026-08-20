@@ -24,13 +24,22 @@ export interface CreateEventInput {
   allDay?: boolean;
 }
 
+/** 홈의 「다가오는 약속」 한 건. 그룹 이름을 같이 들고 온다. */
+export interface UpcomingEvent extends CalendarEvent {
+  group: { name: string } | null;
+}
+
 interface EventState {
   events: CalendarEvent[];
   loading: boolean;
   /** 마지막으로 불러온 달 (yyyy-MM) */
   loadedMonth: string | null;
+  /** 지금 이후로 가장 가까운 일정 하나. 아직 안 읽었거나 없으면 null. */
+  upcoming: UpcomingEvent | null;
 
   fetchMonth: (month: Date) => Promise<void>;
+  /** 홈 전용. 달 단위가 아니라 "다음 하나" 라 fetchMonth 로는 답이 안 나온다. */
+  fetchUpcoming: () => Promise<void>;
   createEvent: (input: CreateEventInput) => Promise<CalendarEvent>;
   deleteEvent: (eventId: string) => Promise<void>;
   findConflicts: (
@@ -45,6 +54,7 @@ export const useEventStore = create<EventState>((set) => ({
   events: [],
   loading: false,
   loadedMonth: null,
+  upcoming: null,
 
   fetchMonth: async (month) => {
     const fixtures = activeFixtures();
@@ -88,6 +98,38 @@ export const useEventStore = create<EventState>((set) => ({
     } finally {
       set({ loading: false });
     }
+  },
+
+  fetchUpcoming: async () => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      const now = Date.now();
+      const next = fixtures.events
+        .filter((event) => new Date(event.starts_at).getTime() >= now)
+        .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
+      const group = next?.group_id
+        ? (fixtures.groups.find((candidate) => candidate.id === next.group_id) ?? null)
+        : null;
+      set({ upcoming: next ? { ...next, group: group && { name: group.name } } : null });
+      return;
+    }
+
+    // RLS 가 "내 일정 + 내가 속한 그룹 일정" 만 내려 주므로 앱에서 따로 거를 게 없다.
+    // 한 줄 리터럴이어야 supabase-js 가 결과 타입을 추론한다.
+    const { data, error } = await supabase
+      .from('events')
+      .select('*, group:groups(name)')
+      .gte('starts_at', new Date().toISOString())
+      .order('starts_at', { ascending: true })
+      .limit(1);
+
+    if (error) {
+      // 홈의 한 카드일 뿐이라 던지지 않는다. 화면 전체를 비울 이유가 없다.
+      console.warn('다가오는 약속을 불러오지 못했어요', error.code, error.message, error.hint);
+      return;
+    }
+
+    set({ upcoming: data?.[0] ?? null });
   },
 
   createEvent: async (input) => {
