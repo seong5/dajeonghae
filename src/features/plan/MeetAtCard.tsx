@@ -1,12 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 
-import {
-  formatDayNumber,
-  formatMonthLabel,
-  formatTime,
-  formatWeekday,
-} from '@/lib/format';
+import { DateBlock } from '@/components/DateBlock';
+import { formatTime } from '@/lib/format';
 
 /**
  * 확정된 약속이 언제인지.
@@ -17,15 +13,7 @@ import {
 export function MeetAtCard({ meetAt, onOpen }: { meetAt: string; onOpen: () => void }) {
   return (
     <View className="flex-row items-center gap-3.5 rounded-2xl border border-accent-300 bg-surface px-4 py-4">
-      <View className="w-11 items-center">
-        <Text className="text-[11px] font-bold text-accent-800">{formatMonthLabel(meetAt)}</Text>
-        <Text className="text-[22px] font-extrabold leading-[26px] text-accent-800">
-          {formatDayNumber(meetAt)}
-        </Text>
-        <Text className="text-[11px] text-accent-800">{formatWeekday(meetAt)}</Text>
-      </View>
-
-      <View className="h-[42px] w-px bg-accent-300" />
+      <DateBlock value={meetAt} />
 
       <View className="flex-1 gap-1">
         <Text className="text-base font-bold text-ink">{formatTime(meetAt)}</Text>

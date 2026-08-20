@@ -6,7 +6,8 @@ import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui';
-import { ConfirmedCard, GroupHeader, NoPlans, PlanRow, splitPlans } from '@/features/group';
+import { NoPlans } from '@/components/NoPlans';
+import { ConfirmedCard, GroupHeader, PlanRow, splitPlans } from '@/features/group';
 import { useGroupStore } from '@/stores/groupStore';
 import { usePlanStore } from '@/stores/planStore';
 
@@ -75,7 +76,7 @@ export default function GroupHomeScreen() {
           <View className="gap-3">
             <SectionTitle count={open.length}>고르는 중</SectionTitle>
             {open.length === 0 ? (
-              <NoPlans />
+              <NoPlans description={'"어디서 만날까?", "뭐 먹을까?"\n아래 버튼으로 하나 올려 볼까요?'} />
             ) : (
               open.map((plan) => (
                 <PlanRow key={plan.id} plan={plan} onPress={() => openPlan(plan.id)} />
