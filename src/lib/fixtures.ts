@@ -358,6 +358,10 @@ export function buildFixtures(myId: string): Fixtures {
       ? detailByPlan[item.id]?.options.find((option) => option.id === item.confirmed_option_id)
       : undefined;
 
+    // 실제 fetchPlans 와 같은 규칙 — 아직 안 끝난 정하기에만 진행 상황이 붙는다.
+    const options = detailByPlan[item.id]?.options ?? [];
+    const openish = item.status === 'open' || item.status === 'tie';
+
     (plansByGroup[item.group_id] ??= []).push({
       ...item,
       confirmed: winner
@@ -367,6 +371,19 @@ export function buildFixtures(myId: string): Fixtures {
             road_address: winner.road_address,
             address: winner.address,
             starts_at: winner.starts_at,
+          }
+        : null,
+      progress: openish
+        ? {
+            option_count: options.length,
+            // 목업에는 누가 눌렀는지가 없다. 좋아요 최대치를 참여자 수로 본다 —
+            // 막대가 그럴듯한 비율로 차는지 보는 게 목적이라 이걸로 충분하다.
+            voter_count: Math.min(
+              options.reduce((most, option) => Math.max(most, option.likes), 0),
+              membersByGroup[item.group_id]?.length ?? 0,
+            ),
+            member_count: membersByGroup[item.group_id]?.length ?? 0,
+            i_voted: options.some((option) => option.myVote !== null),
           }
         : null,
     });

@@ -17,9 +17,9 @@
 // 단, 생성 결과를 그대로 쓰지 말고 아래 두 가지는 되살려야 합니다.
 // 일부러 다르게 둔 부분입니다.
 //
-//  (1) option_vote_counts 의 컬럼을 non-null 로 둡니다.
+//  (1) option_vote_counts · plan_vote_progress 의 컬럼을 non-null 로 둡니다.
 //      Postgres 는 뷰 컬럼의 non-null 을 증명하지 못해 전부 nullable 로 보고하지만,
-//      실제 뷰는 count(*) / coalesce(sum(...), 0) / NOT NULL 컬럼만 내보내므로
+//      실제 뷰는 count(*) / coalesce(sum(...), 0) / exists / NOT NULL 컬럼만 내보내므로
 //      런타임에 null 이 될 수 없습니다.
 //
 //  (2) 서버 전용 함수(resolve_plan, confirm_plan_option, resolve_due_plans,
@@ -541,6 +541,28 @@ export type Database = {
           },
         ];
       };
+
+      // 정하기별 진행 상황. decision_plans 를 그대로 훑으므로 플랜마다 행이 반드시 하나 있고,
+      // 네 컬럼 모두 count(*) / exists 라 null 이 될 수 없다.
+      plan_vote_progress: {
+        Row: {
+          plan_id: string;
+          option_count: number;
+          voter_count: number;
+          /** 그룹 인원. 참여율의 분모를 앱에서 만들지 않으려고 뷰가 같이 내보낸다. */
+          member_count: number;
+          i_voted: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'decision_plans_pkey';
+            columns: ['plan_id'];
+            isOneToOne: true;
+            referencedRelation: 'decision_plans';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
 
     Functions: {
@@ -622,3 +644,4 @@ export type PlanOption = Tables<'options'>;
 export type Vote = Tables<'votes'>;
 export type CalendarEvent = Tables<'events'>;
 export type OptionVoteCounts = PublicSchema['Views']['option_vote_counts']['Row'];
+export type PlanVoteProgress = PublicSchema['Views']['plan_vote_progress']['Row'];

@@ -6,6 +6,7 @@ import type {
   DecisionPlan,
   PlanKind,
   PlanOption,
+  PlanVoteProgress,
   Profile,
   ResolutionRule,
   VoteValue,
@@ -40,7 +41,16 @@ export interface PlanSummary extends DecisionPlan {
     PlanOption,
     'title' | 'place_name' | 'road_address' | 'address' | 'starts_at'
   > | null;
+  /**
+   * 진행 상황. **아직 안 끝난 정하기에만 채워진다** — 끝난 것에는 뜻이 없고,
+   * 그룹이 오래돼도 조회량이 안 늘게 하려는 것이기도 하다.
+   * null 은 "0" 이 아니라 "모른다" 다. 화면은 이때 막대를 아예 그리지 않는다.
+   */
+  progress: PlanProgress | null;
 }
+
+/** plan_vote_progress 뷰에서 plan_id 를 뺀 나머지. */
+export type PlanProgress = Omit<PlanVoteProgress, 'plan_id'>;
 
 export interface PlanDetail {
   plan: DecisionPlan;
@@ -129,7 +139,18 @@ export const usePlanStore = create<PlanState>((set, get) => ({
 
     if (error) throw new Error('정하기를 불러오지 못했어요');
 
-    set((state) => ({ plansByGroup: { ...state.plansByGroup, [groupId]: data ?? [] } }));
+    const plans = data ?? [];
+    const progressByPlan = await fetchProgress(plans);
+
+    set((state) => ({
+      plansByGroup: {
+        ...state.plansByGroup,
+        [groupId]: plans.map((plan) => ({
+          ...plan,
+          progress: progressByPlan.get(plan.id) ?? null,
+        })),
+      },
+    }));
   },
 
   createPlan: async (input) => {
@@ -382,6 +403,39 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     await get().fetchPlanDetail(planId);
   },
 }));
+
+/**
+ * 목록에 얹을 진행 상황을 읽어 온다.
+ *
+ * **아직 안 끝난 정하기만** 묻는다. 끝난 것에는 진행률이라는 개념이 없고, 그래야 그룹이
+ * 오래돼도 이 조회가 안 무거워진다. 물어볼 게 없으면 왕복 자체를 건너뛴다.
+ *
+ * 실패해도 던지지 않는다. 목록은 이미 손에 있는데 부가 정보 하나 때문에 화면 전체를
+ * 비우는 건 손해다. 원인만 남기고 progress 없이 간다 (화면은 막대를 안 그린다).
+ */
+async function fetchProgress(plans: { id: string; status: string }[]) {
+  const openIds = plans
+    .filter((plan) => plan.status === 'open' || plan.status === 'tie')
+    .map((plan) => plan.id);
+
+  const byPlan = new Map<string, PlanProgress>();
+  if (openIds.length === 0) return byPlan;
+
+  const { data, error } = await supabase
+    .from('plan_vote_progress')
+    .select('*')
+    .in('plan_id', openIds);
+
+  if (error) {
+    console.warn('정하기 진행 상황을 불러오지 못했어요', error.code, error.message, error.hint);
+    return byPlan;
+  }
+
+  for (const { plan_id, ...progress } of data ?? []) {
+    byPlan.set(plan_id, progress);
+  }
+  return byPlan;
+}
 
 async function requireUserId(): Promise<string> {
   const { data: auth } = await supabase.auth.getUser();
