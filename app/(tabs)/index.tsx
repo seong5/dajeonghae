@@ -88,13 +88,13 @@ export default function HomeScreen() {
       <HomeHeader />
 
       <ScrollView
-        contentContainerClassName="gap-[22px] px-5 pb-4 pt-2"
+        contentContainerClassName="gap-4 px-5 pb-2 pt-1"
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F4603C" />
         }
       >
-        <View className="gap-3">
+        <View className="gap-2">
           <SectionTitle
             action={
               upcoming ? (
@@ -102,7 +102,7 @@ export default function HomeScreen() {
               ) : null
             }
           >
-            다가오는 약속
+            곧 만나요
           </SectionTitle>
 
           {upcoming ? (
@@ -121,8 +121,8 @@ export default function HomeScreen() {
           )}
         </View>
 
-        <View className="gap-3">
-          <SectionTitle count={tasks.length}>내가 할 일</SectionTitle>
+        <View className="gap-2">
+          <SectionTitle count={tasks.length}>정해주세요</SectionTitle>
 
           {tasks.length === 0 ? (
             <NoPlans description={'그룹에 들어가서 "어디서 만날까?"\n하나 올려 볼까요?'} />
@@ -139,9 +139,9 @@ export default function HomeScreen() {
           )}
         </View>
 
-        <View className="gap-3">
+        <View className="gap-2">
           <SectionTitle muted={groups.length > 0 ? String(groups.length) : undefined}>
-            내 그룹
+            함께 만나요
           </SectionTitle>
 
           {firstLoad ? (
