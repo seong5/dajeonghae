@@ -18,7 +18,7 @@ export function Toast({ message }: { message: string }) {
   return (
     <View
       accessibilityRole="alert"
-      className="absolute left-5 right-5 h-12 flex-row items-center gap-2.5 rounded-2xl bg-ink px-4"
+      className="absolute left-5 right-5 h-12 flex-row items-center gap-2.5 rounded-2xl bg-surface-dark px-4"
       style={{ bottom: insets.bottom + 10 }}
     >
       <Ionicons name="checkmark" size={17} color="#7FE3CA" />

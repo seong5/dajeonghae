@@ -7,8 +7,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 // 그룹 정보 화면의 머리.
 //
 // 그룹 홈(GroupHeader)·정하기 상세(PlanHeader)와 같은 골격입니다 — 네비 헤더를 끄고
-// 상태바까지 색을 끌어올립니다. 색만 한 단계 짙은 brand-700 인데, 홈(brand-500)과
-// 나란히 놓였을 때 "같은 그룹의 한 겹 안쪽" 으로 읽히게 하려는 것입니다.
+// 상태바까지 색을 끌어올립니다.
+//
+// 다만 색은 중립입니다. 이 앱에서 코랄은 "고르는 중", 민트는 "정해졌어요" 를 뜻하는데
+// 그룹 정보는 상태가 없는 화면입니다. 여기에 코랄을 쓰면 홈(brand-500) 바로 뒤에 코랄
+// 머리가 하나 더 나오고, 화면 안의 코랄이 넷(머리·복사·공유·삭제)으로 흩어져 정작 눌러야
+// 할 것이 안 도드라집니다. 머리를 먹색으로 낮추면 코랄이 아래 셋에만 남습니다.
 //
 //   [‹]                        편집
 //   커플  ★
@@ -49,7 +53,7 @@ export function GroupInfoHeader({
   const insets = useSafeAreaInsets();
 
   return (
-    <View className="bg-brand-700 px-5 pb-6" style={{ paddingTop: insets.top }}>
+    <View className="bg-surface-dark px-5 pb-6" style={{ paddingTop: insets.top }}>
       <StatusBar style="light" />
 
       <View className="h-10 flex-row items-center">
@@ -86,9 +90,9 @@ export function GroupInfoHeader({
           {isOwner ? <Ionicons name="star" size={16} color="#FFC7B8" /> : null}
         </View>
 
-        {description ? <Text className="text-sm text-brand-100">{description}</Text> : null}
+        {description ? <Text className="text-sm text-white/75">{description}</Text> : null}
 
-        <Text className="text-sm text-brand-100">
+        <Text className="text-sm text-white/75">
           {describeOrigin(createdByMe, creatorNickname)}멤버 {memberCount}명
         </Text>
       </View>
