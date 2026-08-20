@@ -1,4 +1,3 @@
-import { decode } from 'base64-arraybuffer';
 import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { create } from 'zustand';
@@ -6,6 +5,7 @@ import { create } from 'zustand';
 import type { Session } from '@supabase/supabase-js';
 
 import { env } from '@/lib/env';
+import { AVATAR_BUCKET, removeUploadedImage, uploadPublicImage } from '@/lib/imageUpload';
 import { startSessionAutoRefresh, supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
@@ -179,7 +179,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // 약속하는데, 계정이 사라진 뒤에는 Storage 정책(본인 파일만 지운다)에 막혀
     // 더 이상 지울 수 없습니다. 지울 수 있을 때 지웁니다.
     // 실패해도 탈퇴는 계속 진행합니다 — 사진 한 장 때문에 탈퇴를 막을 수는 없습니다.
-    await removeAvatarFile(get().profile?.avatar_url).catch((caught) => {
+    await removeUploadedImage(AVATAR_BUCKET, get().profile?.avatar_url).catch((caught) => {
       console.warn('탈퇴 전 프로필 사진을 지우지 못했어요', caught);
     });
 
@@ -257,22 +257,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const previous = get().profile?.avatar_url ?? null;
 
     // 경로 첫 칸이 uid 여야 Storage 정책을 통과합니다.
-    // 파일명은 추측할 수 없어야 합니다 — 공개 버킷이라 URL 을 아는 사람은
-    // 그룹과 무관하게 볼 수 있고, 경로가 유일한 방어선입니다.
-    const path = `${userId}/${randomFileName()}.jpg`;
-
-    const { error: uploadError } = await supabase.storage
-      .from(AVATAR_BUCKET)
-      .upload(path, decode(base64), { contentType: 'image/jpeg' });
-
-    if (uploadError) {
-      console.warn('사진을 올리지 못했어요', uploadError.message);
-      throw new Error('사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
-    }
-
-    const {
-      data: { publicUrl },
-    } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path);
+    const publicUrl = await uploadPublicImage(AVATAR_BUCKET, userId, base64);
 
     const { data, error } = await supabase
       .from('profiles')
@@ -283,7 +268,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     if (error) {
       // 행 갱신에 실패했으면 방금 올린 파일은 아무도 가리키지 않는 쓰레기입니다.
-      await removeAvatarFile(publicUrl).catch(() => undefined);
+      await removeUploadedImage(AVATAR_BUCKET, publicUrl).catch(() => undefined);
       throw new Error('사진을 저장하지 못했어요');
     }
 
@@ -291,7 +276,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     // 옛 파일은 이제 아무도 안 씁니다. 안 지우면 바꿀 때마다 쌓입니다.
     // 실패해도 사용자에게 알리지 않습니다 — 사진은 이미 바뀌었습니다.
-    await removeAvatarFile(previous).catch((caught) => {
+    await removeUploadedImage(AVATAR_BUCKET, previous).catch((caught) => {
       console.warn('옛 프로필 사진을 지우지 못했어요', caught);
     });
   },
@@ -312,45 +297,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (error) throw new Error('사진을 지우지 못했어요');
     set({ profile: data });
 
-    await removeAvatarFile(previous).catch((caught) => {
+    await removeUploadedImage(AVATAR_BUCKET, previous).catch((caught) => {
       console.warn('프로필 사진 파일을 지우지 못했어요', caught);
     });
   },
 }));
-
-// ============================================================
-// 프로필 사진 보관함
-// ============================================================
-
-const AVATAR_BUCKET = 'avatars';
-
-/** 공개 URL 에서 이 버킷의 경로를 떼어낼 때 쓰는 표식 */
-const AVATAR_URL_MARK = `/storage/v1/object/public/${AVATAR_BUCKET}/`;
-
-function randomFileName(): string {
-  // 파일명이 추측 가능하면 공개 버킷에서 남의 사진을 찾아낼 수 있습니다.
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-/**
- * 우리 버킷에 있는 사진이면 지운다.
- *
- * `avatar_url` 이 항상 우리 파일인 것은 아닙니다 — 카카오로 가입하면
- * `handle_new_user()` 가 카카오 CDN 주소를 넣습니다. 그건 우리가 지울 수도 없고
- * 지워서도 안 되므로, 우리 경로 표식이 있을 때만 손댑니다.
- */
-async function removeAvatarFile(url: string | null | undefined): Promise<void> {
-  if (!url) return;
-
-  const at = url.indexOf(AVATAR_URL_MARK);
-  if (at < 0) return;
-
-  const path = url.slice(at + AVATAR_URL_MARK.length).split('?')[0];
-  if (!path) return;
-
-  const { error } = await supabase.storage.from(AVATAR_BUCKET).remove([path]);
-  if (error) throw new Error(error.message);
-}
 
 function requireConfigured() {
   if (!env.isConfigured) {

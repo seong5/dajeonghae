@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
 import { Alert, Linking, Pressable, Text, View } from 'react-native';
 
 import { Avatar, Button, Card, Field, Screen } from '@/components/ui';
+import { usePickImage } from '@/hooks/usePickImage';
 import { describePushAvailability } from '@/hooks/usePushRegistration';
 import { disableFixtures, enableFixtures, fixtureMode } from '@/lib/fixtures';
 import { useAuthStore } from '@/stores/authStore';
@@ -37,6 +37,8 @@ export default function ProfileScreen() {
   const [fixturesOn, setFixturesOn] = useState(fixtureMode.enabled);
   const [deleting, setDeleting] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+
+  const pickImage = usePickImage();
   const resetOnboarding = useOnboardingStore((state) => state.reset);
 
   const push = describePushAvailability();
@@ -89,50 +91,12 @@ export default function ProfileScreen() {
   const runPickAvatar = async (from: 'library' | 'camera') => {
     if (avatarBusy) return;
 
-    const permission =
-      from === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-    if (!permission.granted) {
-      Alert.alert(
-        from === 'camera' ? '카메라를 쓸 수 없어요' : '사진에 접근할 수 없어요',
-        '기기 설정에서 권한을 켜 주세요.',
-        [
-          { text: '닫기', style: 'cancel' },
-          { text: '설정 열기', onPress: () => void Linking.openSettings() },
-        ],
-      );
-      return;
-    }
-
-    // base64 를 바로 받아 온다. RN 에서는 Blob 업로드가 미덥지 않아
-    // 스토어가 이걸 ArrayBuffer 로 바꿔 올린다.
-    // 정사각 크롭 + quality 0.5 로 리사이즈를 대신한다 (아바타엔 충분).
-    const options: ImagePicker.ImagePickerOptions = {
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.5,
-      base64: true,
-    };
-
-    const result =
-      from === 'camera'
-        ? await ImagePicker.launchCameraAsync(options)
-        : await ImagePicker.launchImageLibraryAsync(options);
-
-    if (result.canceled) return;
-
-    const base64 = result.assets[0]?.base64;
-    if (!base64) {
-      Alert.alert('앗', '사진을 읽지 못했어요. 다른 사진으로 해 볼까요?');
-      return;
-    }
+    const picked = await pickImage(from);
+    if (!picked) return;
 
     setAvatarBusy(true);
     try {
-      await updateAvatar(base64);
+      await updateAvatar(picked.base64);
     } catch (caught) {
       Alert.alert('앗', caught instanceof Error ? caught.message : '사진을 바꾸지 못했어요');
     } finally {
