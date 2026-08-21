@@ -6,19 +6,12 @@ import { Avatar, Button, Card, Field, Screen } from '@/components/ui';
 import { usePickImage } from '@/hooks/usePickImage';
 import { describePushAvailability } from '@/hooks/usePushRegistration';
 import { disableFixtures, enableFixtures, fixtureMode } from '@/lib/fixtures';
+import { POLICY_URL } from '@/lib/legal';
 import { useAuthStore } from '@/stores/authStore';
 import { useEventStore } from '@/stores/eventStore';
 import { useGroupStore } from '@/stores/groupStore';
 import { useNotificationStore } from '@/stores/notificationStore';
 import { useOnboardingStore } from '@/stores/onboardingStore';
-
-/**
- * 약관·개인정보 처리방침은 앱 안에 본문을 넣지 않고 웹 문서를 연다.
- * 문구를 고칠 때마다 앱을 다시 배포해야 하는 게 더 나쁘고,
- * App Store 심사(5.1.1)와 스토어 메타데이터가 같은 URL 을 요구하기 때문이다.
- * 아직 문서가 없어서 비워 두었고, 비어 있으면 메뉴가 비활성으로 보인다.
- */
-const POLICY_URL = '';
 
 export default function ProfileScreen() {
   const profile = useAuthStore((state) => state.profile);
