@@ -107,6 +107,8 @@ function RootStack({ signedIn, onboarded }: { signedIn: boolean; onboarded: bool
       {/* 로그인 전 */}
       <Stack.Protected guard={!signedIn && onboarded}>
         <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
+        {/* 로그인 화면의 「이메일로 계속하기」가 여는 곳. 헤더 뒤로가기가 복귀 경로다. */}
+        <Stack.Screen name="(auth)/email" options={{ title: '이메일로 계속하기' }} />
       </Stack.Protected>
     </Stack>
   );
