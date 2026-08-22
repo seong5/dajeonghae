@@ -3,9 +3,8 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useMemo } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/ui';
+import { Button, useBottomBarOffset } from '@/components/ui';
 import { NoPlans } from '@/components/NoPlans';
 import { ConfirmedCard, GroupHeader, PlanRow, splitPlans } from '@/features/group';
 import { useGroupStore } from '@/stores/groupStore';
@@ -13,7 +12,7 @@ import { usePlanStore } from '@/stores/planStore';
 
 export default function GroupHomeScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const bottom = useBottomBarOffset();
   const { id: groupId } = useLocalSearchParams<{ id: string }>();
 
   const group = useGroupStore((state) => state.getGroup(groupId));
@@ -99,7 +98,7 @@ export default function GroupHomeScreen() {
       {/* 진입점은 이 버튼 하나다 — 카드 안 CTA 도, 떠 있는 버튼도 두지 않는다. */}
       <View
         className="border-t border-surface-border bg-surface px-5 pt-3"
-        style={{ paddingBottom: Math.max(insets.bottom, 20) }}
+        style={{ paddingBottom: bottom }}
       >
         <Button
           label="정하기 만들기"

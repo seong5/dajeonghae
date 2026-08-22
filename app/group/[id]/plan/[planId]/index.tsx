@@ -12,6 +12,7 @@ import {
   Card,
   EmptyState,
   Loading,
+  useBottomBarOffset,
   type ActionSheetItem,
 } from '@/components/ui';
 import { dayKey } from '@/features/calendar/MonthGrid';
@@ -74,6 +75,9 @@ export default function PlanDetailScreen() {
     const timer = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // 바닥에 서는 것(버튼 · 토스트)이 홈 인디케이터를 넘게 하는 거리. 셋이 같은 값을 쓴다.
+  const bottomBar = useBottomBarOffset();
 
   const goBack = useCallback(() => {
     // 알림을 눌러 바로 들어오면 돌아갈 곳이 없다. 그때는 그룹으로 보낸다.
@@ -282,7 +286,9 @@ export default function PlanDetailScreen() {
       {/* 머리 위로 겹쳐 올라가는 본문 시트. 그룹 홈과 같은 골격이다. */}
       <View className="-mt-3.5 flex-1 overflow-hidden rounded-t-3xl bg-surface-sunken">
         <ScrollView
-          contentContainerClassName="gap-5 px-5 pb-28 pt-[22px]"
+          contentContainerClassName="gap-5 px-5 pt-[22px]"
+          // 마지막 카드가 하단 버튼에 가리지 않도록 버튼 자리(오프셋 + 높이 56)에 여백을 더한다.
+          contentContainerStyle={{ paddingBottom: bottomBar + 56 + 16 }}
           showsVerticalScrollIndicator={false}
         >
           {isResolved ? (
@@ -375,7 +381,7 @@ export default function PlanDetailScreen() {
       </View>
 
       {isOpen ? (
-        <View className="absolute bottom-6 left-5 right-5">
+        <View className="absolute left-5 right-5" style={{ bottom: bottomBar }}>
           <Button
             label="후보 올리기"
             size="lg"
@@ -391,7 +397,7 @@ export default function PlanDetailScreen() {
       ) : null}
 
       {pickMode ? (
-        <View className="absolute bottom-6 left-5 right-5">
+        <View className="absolute left-5 right-5" style={{ bottom: bottomBar }}>
           <Button
             label="이걸로 정할게요"
             size="lg"
@@ -405,7 +411,7 @@ export default function PlanDetailScreen() {
         </View>
       ) : null}
 
-      {toast ? <Toast message={toast} /> : null}
+      {toast ? <Toast message={toast} raised={isOpen || pickMode} /> : null}
 
       <ActionSheet
         visible={menuOpen}
