@@ -5,8 +5,9 @@ import { formatDayNumber, formatMonthLabel, formatWeekday } from '@/lib/format';
 /**
  * 날짜를 세로로 세운 블록 — 8월 / 22 / 토 + 오른쪽 세로선.
  *
- * 확정 상세(MeetAtCard)와 홈의 다가오는 약속이 같은 모양을 씁니다. 둘 다 "민트 테두리
- * 카드 왼쪽에 선 날짜" 라, 따로 두면 언젠가 크기나 색이 어긋납니다.
+ * 확정 상세(MeetAtCard)가 씁니다. 날짜 하나를 티켓처럼 크게 세우는 자리입니다.
+ * 홈의 「곧 만나요」는 여러 약속을 위아래로 훑는 자리라 「8월 23일 / 일요일」 두 줄을
+ * 따로 씁니다 (features/home/UpcomingCard.tsx).
  */
 export function DateBlock({ value }: { value: string | Date }) {
   return (

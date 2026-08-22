@@ -29,6 +29,16 @@ export function formatDateTime(value: string | Date): string {
   return `${formatDay(value)} ${formatTime(value)}`;
 }
 
+/** 8월 23일 — 요일 없이. 요일을 아랫줄에 따로 세우는 홈의 약속 카드가 쓴다. */
+export function formatMonthDay(value: string | Date): string {
+  return format(toDate(value), 'M월 d일', { locale: ko });
+}
+
+/** 일요일 — 온전한 요일 이름. 한 글자짜리는 formatWeekday. */
+export function formatWeekdayLong(value: string | Date): string {
+  return format(toDate(value), 'EEEE', { locale: ko });
+}
+
 // ── 확정 카드 전용 ───────────────────────────────────────────
 
 /** 8/22 — 확정 카드 머리의 날짜. 숫자만이라 다른 서체를 씌울 수 있다. */

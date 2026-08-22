@@ -1,14 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { PixelRatio, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { NoPlans } from '@/components/NoPlans';
 import { Button, EmptyState, Loading } from '@/components/ui';
 import { dayKey } from '@/features/calendar/MonthGrid';
-import { GroupRow, HomeHeader, NoUpcoming, TaskList, UpcomingCard, toTasks } from '@/features/home';
+import {
+  GroupRow,
+  GroupTile,
+  HomeHeader,
+  NoUpcoming,
+  TaskHero,
+  TaskList,
+  UpcomingCard,
+  UpcomingRow,
+  toTasks,
+  type HomeTask,
+} from '@/features/home';
 import { toDate } from '@/lib/format';
+import type { UpcomingEvent } from '@/stores/eventStore';
 import { useEventStore } from '@/stores/eventStore';
+import type { GroupSummary } from '@/stores/groupStore';
 import { useGroupStore } from '@/stores/groupStore';
 import { useNotificationStore } from '@/stores/notificationStore';
 import { usePlanStore } from '@/stores/planStore';
@@ -16,13 +29,22 @@ import { usePlanStore } from '@/stores/planStore';
 // ============================================================
 // 홈.
 //
-// 그룹 목록이 아니라 "지금 내 상황" 입니다 — 앱을 여는 흔한 이유가 "언제 어디였지?" 와
-// "내가 눌러야 할 게 있나" 라서, 다가오는 약속과 할 일이 먼저 오고 그룹은 이동 수단으로
-// 맨 아래에 한 줄씩 눕습니다.
+// 그룹 목록이 아니라 "지금 내 상황" 입니다. 맨 위는 **내가 눌러야 할 것** 이고, 그중 가장
+// 급한 하나만 카드로 키웁니다 — 이 서비스가 없애려는 것이 "아무도 안 정해서 흐지부지"
+// 이므로, 약속 확인보다 결정을 먼저 재촉하는 쪽이 맞습니다. 약속이 그다음, 그룹은 이동
+// 수단이라 맨 아래입니다.
+//
+// 셋 다 한 화면에 들어와야 해서 상한이 있습니다 — 할 일 3 · 약속 2 · 그룹 3.
 //
 // 세 조회가 각각 독립적으로 실패해도 나머지는 살아 있어야 합니다. 그래서 스토어 셋이
 // 전부 실패를 삼키거나(upcoming·tasks) 화면이 구별해서 받습니다(groups).
 // ============================================================
+
+/** 히어로 한 장 + 한 줄 카드 둘. 넘치는 것은 섹션 제목의 개수로만 알린다. */
+const TASK_LIMIT = 3;
+
+/** 한 줄에 서는 그룹 타일 수. 넘으면 가로 스크롤로 눕는다. */
+const GROUP_TILE_LIMIT = 3;
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -83,21 +105,58 @@ export default function HomeScreen() {
 
   const firstLoad = loading && groups.length === 0;
 
+  // 타일은 10.5px 보조 글자를 쓴다. 기기 글꼴을 키운 사람에게는 먼저 깨지는 자리라,
+  // 그때는 시안을 접고 예전 리스트로 되돌린다 — 읽히는 게 모양보다 먼저다.
+  const tileFits = PixelRatio.getFontScale() < 1.3;
+
+  const openGroup = (groupId: string) =>
+    router.push({ pathname: '/group/[id]', params: { id: groupId } });
+
+  const openTask = (task: HomeTask) =>
+    router.push({
+      pathname: '/group/[id]/plan/[planId]',
+      params: { id: task.groupId, planId: task.planId },
+    });
+
+  const openDay = (event: UpcomingEvent) =>
+    router.push({
+      pathname: '/(tabs)/calendar',
+      // ISO 문자열을 자르면 UTC 날짜가 나온다 — 새벽 약속이 하루 앞으로 밀린다.
+      params: { date: dayKey(toDate(event.starts_at)) },
+    });
+
   return (
     <View className="flex-1 bg-surface-sunken">
       <HomeHeader />
 
       <ScrollView
-        contentContainerClassName="gap-4 px-5 pb-2 pt-1"
+        contentContainerClassName="gap-4 px-5 pb-2 pt-4"
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F4603C" />
         }
       >
-        <View className="gap-2">
+        <View className="gap-[9px]">
+          <SectionTitle count={tasks.length}>지금 정할 것</SectionTitle>
+
+          {tasks.length === 0 ? (
+            <NoPlans description={'그룹에 들어가서 "어디서 만날까?"\n하나 올려 볼까요?'} />
+          ) : (
+            <>
+              {/* 맨 앞 하나만 카드로 키운다. 마감이 가까운 순으로 와 있어 늘 가장 급한 것이다. */}
+              <TaskHero task={tasks[0]} onPress={() => openTask(tasks[0])} />
+
+              {tasks.length > 1 ? (
+                <TaskList tasks={tasks.slice(1, TASK_LIMIT)} onPress={openTask} />
+              ) : null}
+            </>
+          )}
+        </View>
+
+        <View className="gap-[9px]">
           <SectionTitle
             action={
-              upcoming ? (
+              upcoming.length > 0 ? (
                 <SectionLink label="전체 보기" onPress={() => router.push('/(tabs)/calendar')} />
               ) : null
             }
@@ -105,41 +164,21 @@ export default function HomeScreen() {
             곧 만나요
           </SectionTitle>
 
-          {upcoming ? (
-            <UpcomingCard
-              event={upcoming}
-              onPress={() =>
-                router.push({
-                  pathname: '/(tabs)/calendar',
-                  // ISO 문자열을 자르면 UTC 날짜가 나온다 — 새벽 약속이 하루 앞으로 밀린다.
-                  params: { date: dayKey(toDate(upcoming.starts_at)) },
-                })
-              }
-            />
-          ) : (
+          {upcoming.length === 0 ? (
             <NoUpcoming />
-          )}
-        </View>
-
-        <View className="gap-2">
-          <SectionTitle count={tasks.length}>정해주세요</SectionTitle>
-
-          {tasks.length === 0 ? (
-            <NoPlans description={'그룹에 들어가서 "어디서 만날까?"\n하나 올려 볼까요?'} />
           ) : (
-            <TaskList
-              tasks={tasks}
-              onPress={(task) =>
-                router.push({
-                  pathname: '/group/[id]/plan/[planId]',
-                  params: { id: task.groupId, planId: task.planId },
-                })
-              }
-            />
+            <>
+              <UpcomingCard event={upcoming[0]} onPress={() => openDay(upcoming[0])} />
+
+              {/* 둘째부터는 한 줄로 눕는다 — 큰 카드가 둘이면 "다음 하나" 라는 뜻이 흐려진다. */}
+              {upcoming[1] ? (
+                <UpcomingRow event={upcoming[1]} onPress={() => openDay(upcoming[1])} />
+              ) : null}
+            </>
           )}
         </View>
 
-        <View className="gap-2">
+        <View className="gap-[9px]">
           <SectionTitle muted={groups.length > 0 ? String(groups.length) : undefined}>
             함께 만나요
           </SectionTitle>
@@ -167,15 +206,7 @@ export default function HomeScreen() {
               description={'친구들과 만날 그룹을 만들거나,\n받은 초대코드로 들어가 보세요.'}
             />
           ) : (
-            <View className="gap-2">
-              {groups.map((group) => (
-                <GroupRow
-                  key={group.id}
-                  group={group}
-                  onPress={() => router.push({ pathname: '/group/[id]', params: { id: group.id } })}
-                />
-              ))}
-            </View>
+            <GroupSection groups={groups} tiles={tileFits} onPress={openGroup} />
           )}
         </View>
       </ScrollView>
@@ -197,6 +228,58 @@ export default function HomeScreen() {
           onPress={() => router.push('/join')}
         />
       </View>
+    </View>
+  );
+}
+
+/**
+ * 내 그룹을 어떤 모양으로 눕힐지.
+ *
+ * 셋까지는 한 줄에 나눠 서고, 넷부터는 가로로 스크롤합니다. 세로로 쌓지 않는 이유는
+ * 홈이 한 화면이어야 하기 때문이고, 큰 글꼴에서만 그 원칙을 접고 리스트로 돌아갑니다.
+ */
+function GroupSection({
+  groups,
+  tiles,
+  onPress,
+}: {
+  groups: GroupSummary[];
+  tiles: boolean;
+  onPress: (groupId: string) => void;
+}) {
+  if (!tiles) {
+    return (
+      <View className="gap-2">
+        {groups.map((group) => (
+          <GroupRow key={group.id} group={group} onPress={() => onPress(group.id)} />
+        ))}
+      </View>
+    );
+  }
+
+  if (groups.length > GROUP_TILE_LIMIT) {
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerClassName="gap-[9px]"
+      >
+        {groups.map((group) => (
+          <View key={group.id} className="w-[104px]">
+            <GroupTile group={group} onPress={() => onPress(group.id)} />
+          </View>
+        ))}
+      </ScrollView>
+    );
+  }
+
+  return (
+    <View className="flex-row gap-[9px]">
+      {groups.map((group) => (
+        <View key={group.id} className="flex-1">
+          <GroupTile group={group} onPress={() => onPress(group.id)} />
+        </View>
+      ))}
     </View>
   );
 }

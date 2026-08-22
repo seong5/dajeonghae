@@ -17,6 +17,13 @@ export interface HomeTask {
   title: string;
   kind: TaskKind;
   closesAt: string;
+  /**
+   * 참여 현황 — 히어로 카드의 진행률 막대가 쓴다.
+   *
+   * null 은 "아무도 안 눌렀다" 가 아니라 "모른다" 다 (plan_vote_progress 를 못 읽은 경우).
+   * 그때 화면은 막대를 아예 그리지 않는다.
+   */
+  votes: { voterCount: number; memberCount: number } | null;
 }
 
 export function toTasks(plans: OpenPlan[], groups: GroupSummary[]): HomeTask[] {
@@ -29,6 +36,14 @@ export function toTasks(plans: OpenPlan[], groups: GroupSummary[]): HomeTask[] {
       groupName: plan.group?.name ?? '',
       title: plan.title,
       closesAt: plan.closes_at,
+      // 분모가 0 이면 막대가 뜻을 잃는다 — 그때도 "모른다" 쪽으로 둔다.
+      votes:
+        plan.progress && plan.progress.member_count > 0
+          ? {
+              voterCount: plan.progress.voter_count,
+              memberCount: plan.progress.member_count,
+            }
+          : null,
     };
 
     // 동점은 방장만 풀 수 있다. 멤버는 기다리는 것 말고 할 수 있는 게 없어서 할 일이 아니다.

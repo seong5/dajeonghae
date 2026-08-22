@@ -15,17 +15,20 @@ import type { HomeTask, TaskKind } from './tasks';
 // 상세)으로 가는데 대상을 둘로 나누면 실수만 늘어납니다.
 // ============================================================
 
-interface KindStyle {
+export interface KindStyle {
   icon: keyof typeof Ionicons.glyphMap;
   iconColor: string;
   box: string;
   sub: string;
   button: string;
   buttonText: string;
+  /** 한 줄 카드의 좁은 알약에 들어갈 짧은 말 */
   label: string;
+  /** 히어로 카드의 풀폭 버튼에 들어갈 온전한 말 */
+  cta: string;
 }
 
-const styleByKind: Record<TaskKind, KindStyle> = {
+export const styleByKind: Record<TaskKind, KindStyle> = {
   vote: {
     icon: 'time-outline',
     iconColor: '#B9351A',
@@ -34,6 +37,7 @@ const styleByKind: Record<TaskKind, KindStyle> = {
     button: 'bg-brand-500',
     buttonText: 'text-white',
     label: '투표',
+    cta: '투표하기',
   },
   suggest: {
     icon: 'add-circle-outline',
@@ -43,6 +47,7 @@ const styleByKind: Record<TaskKind, KindStyle> = {
     button: 'bg-brand-500',
     buttonText: 'text-white',
     label: '올리기',
+    cta: '후보 올리기',
   },
   // 동점은 방장이 결단해야 하는 상태라 한 단계 진한 색으로 구별한다.
   pick: {
@@ -53,6 +58,7 @@ const styleByKind: Record<TaskKind, KindStyle> = {
     button: 'bg-brand-100',
     buttonText: 'text-brand-800',
     label: '고르기',
+    cta: '내가 고르기',
   },
 };
 
@@ -109,7 +115,7 @@ function TaskRow({ task, last, onPress }: { task: HomeTask; last: boolean; onPre
   );
 }
 
-function describe(task: HomeTask): string {
+export function describe(task: HomeTask): string {
   if (task.kind === 'pick') return '동점이라 골라 주세요';
   if (task.kind === 'suggest') return '아직 후보가 없어요';
   return formatTimeLeftSentence(task.closesAt);

@@ -92,6 +92,20 @@ export function buildFixtures(myId: string): Fixtures {
     profile,
   });
 
+  // ── 멤버 ──────────────────────────────────────────────────
+  const membersByGroup: Record<string, MemberWithProfile[]> = {
+    // 15a(방장) 확인용 — 넘길 대상과 내보낼 대상이 모두 있어야 화면이 산다.
+    [GROUP.friday]: [
+      member(me, 'owner', 30),
+      member(jimin, 'member', 28),
+      member(haneul, 'member', 21),
+      member(junseo, 'member', 5),
+    ],
+    // 15b(멤버) 확인용 — 내가 방장이 아닌 그룹.
+    [GROUP.couple]: [member(jimin, 'owner', 60), member(me, 'member', 60)],
+    [GROUP.club]: [member(me, 'owner', 90), member(haneul, 'member', 88)],
+  };
+
   // ── 그룹 ──────────────────────────────────────────────────
   const group = (
     groupId: string,
@@ -111,6 +125,8 @@ export function buildFixtures(myId: string): Fixtures {
     created_at: iso(subDays(now, 30)),
     updated_at: iso(subDays(now, 2)),
     role,
+    // 인원은 멤버 목록에서 센다 — 두 곳에 숫자를 적어 두면 언젠가 어긋난다.
+    memberCount: membersByGroup[groupId]?.length ?? null,
   });
 
   const groups: GroupSummary[] = [
@@ -118,19 +134,6 @@ export function buildFixtures(myId: string): Fixtures {
     group(GROUP.couple, '커플', null, 'H4NDU2', 'member'),
     group(GROUP.club, '동아리 뒤풀이', '한 달에 한 번은 봅시다', 'RQ83VT', 'owner'),
   ];
-
-  const membersByGroup: Record<string, MemberWithProfile[]> = {
-    // 15a(방장) 확인용 — 넘길 대상과 내보낼 대상이 모두 있어야 화면이 산다.
-    [GROUP.friday]: [
-      member(me, 'owner', 30),
-      member(jimin, 'member', 28),
-      member(haneul, 'member', 21),
-      member(junseo, 'member', 5),
-    ],
-    // 15b(멤버) 확인용 — 내가 방장이 아닌 그룹.
-    [GROUP.couple]: [member(jimin, 'owner', 60), member(me, 'member', 60)],
-    [GROUP.club]: [member(me, 'owner', 90), member(haneul, 'member', 88)],
-  };
 
   // ── 정하기(플랜) ──────────────────────────────────────────
   const plan = (
