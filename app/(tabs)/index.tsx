@@ -5,6 +5,7 @@ import { PixelRatio, Pressable, RefreshControl, ScrollView, Text, View } from 'r
 
 import { NoPlans } from '@/components/NoPlans';
 import { Button, EmptyState, Loading } from '@/components/ui';
+import { planOfEvent } from '@/features/calendar/eventTarget';
 import { dayKey } from '@/features/calendar/MonthGrid';
 import {
   GroupRow,
@@ -118,12 +119,31 @@ export default function HomeScreen() {
       params: { id: task.groupId, planId: task.planId },
     });
 
-  const openDay = (event: UpcomingEvent) =>
+  // 확정된 약속은 "무엇으로 정해졌나" 가 궁금해서 누른다. 캘린더로 보내면 여기 카드와
+  // 같은 한 줄을 다시 보여 줄 뿐이라 거기서 또 한 번 눌러야 한다. 갈 곳이 있으면 곧장
+  // 확정 화면으로 보낸다 (캘린더의 일정 카드가 이미 쓰던 규칙과 같다).
+  const openEvent = (event: UpcomingEvent) => {
+    const target = planOfEvent(event);
+
+    if (target) {
+      router.push({
+        pathname: '/group/[id]/plan/[planId]',
+        params: { id: target.groupId, planId: target.planId },
+      });
+      return;
+    }
+
+    // 직접 등록한 일정은 아직 상세가 없다. 그 날짜의 캘린더가 가장 가까운 답이다.
     router.push({
       pathname: '/(tabs)/calendar',
       // ISO 문자열을 자르면 UTC 날짜가 나온다 — 새벽 약속이 하루 앞으로 밀린다.
       params: { date: dayKey(toDate(event.starts_at)) },
     });
+  };
+
+  /** 어디로 가는지는 눈으로는 보이지 않는다. 화면 낭독기에는 말해 준다. */
+  const eventHint = (event: UpcomingEvent) =>
+    planOfEvent(event) ? '정해진 내용을 봅니다' : '캘린더에서 봅니다';
 
   return (
     <View className="flex-1 bg-surface-sunken">
@@ -168,11 +188,19 @@ export default function HomeScreen() {
             <NoUpcoming />
           ) : (
             <>
-              <UpcomingCard event={upcoming[0]} onPress={() => openDay(upcoming[0])} />
+              <UpcomingCard
+                event={upcoming[0]}
+                hint={eventHint(upcoming[0])}
+                onPress={() => openEvent(upcoming[0])}
+              />
 
               {/* 둘째부터는 한 줄로 눕는다 — 큰 카드가 둘이면 "다음 하나" 라는 뜻이 흐려진다. */}
               {upcoming[1] ? (
-                <UpcomingRow event={upcoming[1]} onPress={() => openDay(upcoming[1])} />
+                <UpcomingRow
+                  event={upcoming[1]}
+                  hint={eventHint(upcoming[1])}
+                  onPress={() => openEvent(upcoming[1])}
+                />
               ) : null}
             </>
           )}

@@ -13,11 +13,21 @@ import type { UpcomingEvent } from '@/stores/eventStore';
  * 확정 상세의 `DateBlock`(8월 / 23 / 일)과 일부러 다릅니다. 그쪽은 티켓처럼 날짜 하나를
  * 크게 세우는 자리고, 여기는 여러 약속을 위아래로 훑는 자리입니다.
  */
-export function UpcomingCard({ event, onPress }: { event: UpcomingEvent; onPress: () => void }) {
+export function UpcomingCard({
+  event,
+  hint,
+  onPress,
+}: {
+  event: UpcomingEvent;
+  /** 눌렀을 때 어디로 가는지 — 확정 화면인지 캘린더인지는 눈으로 안 보인다. */
+  hint?: string;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityHint={hint}
       className="flex-row items-center gap-3.5 rounded-2xl border border-accent-300 bg-surface p-4 active:opacity-70"
     >
       <View className="w-[68px]">
@@ -53,11 +63,20 @@ export function UpcomingCard({ event, onPress }: { event: UpcomingEvent; onPress
  * **같은 68px** 이라 두 카드의 제목이 같은 세로선에서 시작하고, D 배지도 같은 오른쪽 끝에
  * 섭니다 — 눈이 그 두 열만 따라가면 됩니다. 임박한 것만 민트고 나머지는 무게를 뺍니다.
  */
-export function UpcomingRow({ event, onPress }: { event: UpcomingEvent; onPress: () => void }) {
+export function UpcomingRow({
+  event,
+  hint,
+  onPress,
+}: {
+  event: UpcomingEvent;
+  hint?: string;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityHint={hint}
       className="flex-row items-center gap-3.5 rounded-2xl border border-surface-border bg-surface px-4 py-[11px] active:opacity-70"
     >
       <View className="w-[68px]">

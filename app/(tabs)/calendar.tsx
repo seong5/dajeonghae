@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Badge, Button, Loading, Screen } from '@/components/ui';
+import { planOfEvent } from '@/features/calendar/eventTarget';
 import { MonthGrid, dayKey } from '@/features/calendar/MonthGrid';
 import { formatDayLabel, formatEventWhen, toDate } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
@@ -53,6 +54,18 @@ export default function CalendarScreen() {
       void load();
     }, [load]),
   );
+
+  // 확정 일정만 갈 곳이 있다. 판정은 홈의 「곧 만나요」와 같은 헬퍼를 쓴다.
+  const openPlanOf = (event: CalendarEvent) => {
+    const target = planOfEvent(event);
+    if (!target) return undefined;
+
+    return () =>
+      router.push({
+        pathname: '/group/[id]/plan/[planId]',
+        params: { id: target.groupId, planId: target.planId },
+      });
+  };
 
   const conflicting = useMemo(() => findOverlaps(events), [events]);
   const eventsByDay = useMemo(() => groupByDayKey(events), [events]);
@@ -142,16 +155,7 @@ export default function CalendarScreen() {
                   key={event.id}
                   event={event}
                   conflicting={conflicting.has(event.id)}
-                  onOpenPlan={
-                    // 확정 일정만 갈 곳이 있다. 직접 등록한 일정은 아직 상세 화면이 없다.
-                    event.source === 'decision' && event.plan_id && event.group_id
-                      ? () =>
-                          router.push({
-                            pathname: '/group/[id]/plan/[planId]',
-                            params: { id: event.group_id!, planId: event.plan_id! },
-                          })
-                      : undefined
-                  }
+                  onOpenPlan={openPlanOf(event)}
                 />
               ))}
             </>
