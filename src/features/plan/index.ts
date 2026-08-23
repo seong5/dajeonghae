@@ -1,4 +1,4 @@
 export { MeetAtCard } from './MeetAtCard';
 export { PlanHeader } from './PlanHeader';
 export { ResultBars } from './ResultBars';
-export { Toast } from './Toast';
+export { Toast, type ToastAction } from './Toast';

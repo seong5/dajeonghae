@@ -76,6 +76,11 @@ interface PlanHeaderProps {
   optionCount?: number;
   tiedCount?: number;
   isOwner?: boolean;
+  /**
+   * 취소한 사람. 이름은 화면이 멤버 목록에서 찾아 넘긴다 (plan 에는 id 만 있다).
+   * 그 사람이 탈퇴했으면 null 이고, 그때는 주체 없는 문구로 돌아간다.
+   */
+  cancelledBy?: { name: string; isMe: boolean } | null;
   onBack: () => void;
   /** 없으면 ⋯ 자체를 안 그린다. */
   onMenu?: () => void;
@@ -88,12 +93,15 @@ export function PlanHeader({
   optionCount = 0,
   tiedCount = 0,
   isOwner = false,
+  cancelledBy = null,
   onBack,
   onMenu,
   onCopiedAddress,
 }: PlanHeaderProps) {
   const insets = useSafeAreaInsets();
-  const spec = plan ? describeHeader(plan, winner, optionCount, tiedCount, isOwner) : null;
+  const spec = plan
+    ? describeHeader(plan, winner, optionCount, tiedCount, isOwner, cancelledBy)
+    : null;
   const tone = toneStyles[spec?.tone ?? 'plain'];
 
   const address = winner ? (winner.road_address ?? winner.address) : null;
@@ -182,6 +190,7 @@ function describeHeader(
   optionCount: number,
   tiedCount: number,
   isOwner: boolean,
+  cancelledBy: { name: string; isMe: boolean } | null,
 ): HeaderSpec {
   switch (plan.status) {
     case 'open': {
@@ -233,15 +242,25 @@ function describeHeader(
         big: false,
       };
 
-    case 'cancelled':
+    case 'cancelled': {
+      // 언제는 알아도 누가인지 모르면 "왜 멈췄지" 가 남는다. 둘을 한 문장으로 붙인다.
+      // 취소한 사람이 탈퇴하면 cancelled_by 가 null 이 되고, 그때만 주체 없이 쓴다.
+      const when = plan.cancelled_at ? formatDateTime(plan.cancelled_at) : null;
+
+      const sub = !cancelledBy
+        ? '이 정하기는 취소됐어요.'
+        : cancelledBy.isMe
+          ? `${when ? `${when}에 ` : ''}내가 취소했어요.`
+          : `${cancelledBy.name}님이 ${when ? `${when}에 ` : ''}취소했어요.`;
+
       return {
         tone: 'plain',
         statusIcon: 'close-circle-outline',
         status: '취소됐어요',
         headline: null,
-        // 취소한 사람을 저장하지 않으므로 주체 없이 쓴다.
-        sub: '이 정하기는 취소됐어요.',
+        sub,
         big: false,
       };
+    }
   }
 }

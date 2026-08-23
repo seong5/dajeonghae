@@ -160,6 +160,14 @@ export type Database = {
           resolved_at: string | null;
           /** 만든 사람이 탈퇴하면 null. */
           created_by: string | null;
+          /**
+           * 취소한 사람 · 시각 · 취소 직전 상태. status='cancelled' 일 때만 채워진다.
+           * 앱이 쓰는 값이 아니라 트리거가 찍는 값이다
+           * (20260823084707_plan_cancel_meta.sql) — 그래서 Insert/Update 에는 없다.
+           */
+          cancelled_by: string | null;
+          cancelled_at: string | null;
+          cancelled_from: 'open' | 'tie' | null;
           created_at: string;
           updated_at: string;
         };
@@ -215,6 +223,13 @@ export type Database = {
             columns: ['confirmed_option_id'];
             isOneToOne: false;
             referencedRelation: 'options';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'decision_plans_cancelled_by_fkey';
+            columns: ['cancelled_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
             referencedColumns: ['id'];
           },
         ];

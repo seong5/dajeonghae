@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 
 import { activeFixtures } from '@/lib/fixtures';
+import { toDate } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import type {
   DecisionPlan,
   PlanKind,
   PlanOption,
+  PlanStatus,
   PlanVoteProgress,
   Profile,
   ResolutionRule,
@@ -113,6 +115,13 @@ interface PlanState {
   fetchMyTasks: () => Promise<void>;
   createPlan: (input: CreatePlanInput) => Promise<DecisionPlan>;
   cancelPlan: (planId: string, groupId: string) => Promise<void>;
+  /**
+   * 취소를 무른다 — cancelled_from 에 적힌 취소 직전 상태로 되돌린다.
+   *
+   * closesAt 은 마감이 이미 지난 정하기를 다시 열 때만 준다. 안 주고 부르면
+   * 마감이 지났는지 여기서 보고, 지났으면 던져서 화면이 마감을 다시 받게 한다.
+   */
+  reopenPlan: (planId: string, groupId: string, closesAt?: Date) => Promise<void>;
   /** 생성자 또는 방장만 (rls.sql 「plans: 생성자 또는 방장만 수정」). open·tie 에서만 부른다. */
   updatePlan: (
     planId: string,
@@ -131,6 +140,15 @@ interface PlanState {
   vote: (planId: string, optionId: string, value: VoteValue) => Promise<void>;
   resolveTie: (planId: string, optionId: string) => Promise<void>;
 }
+
+/**
+ * reopenPlan 이 "마감을 다시 받아 와야 한다" 고 알리는 문구.
+ *
+ * 화면이 이 갈림길을 스스로 판정하면 마감 판정 규칙이 두 곳에 생기고 언젠가 한쪽만
+ * 고쳐진다. 규칙은 스토어에 두고, 화면은 이 상수로 알아본다 — 사용자에게 그대로
+ * 보여도 되는 문구라 따로 만들 것도 없다.
+ */
+export const REOPEN_NEEDS_DEADLINE = '마감 시각이 지났어요. 마감을 다시 정해 주세요';
 
 export const usePlanStore = create<PlanState>((set, get) => ({
   plansByGroup: {},
@@ -260,6 +278,40 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     if (!data) throw new Error('그 사이 마감돼서 결과가 나왔어요');
 
     await get().fetchPlans(groupId);
+  },
+
+  reopenPlan: async (planId, groupId, closesAt) => {
+    const plan = get().detailByPlan[planId]?.plan;
+
+    // cancelled_from 은 취소할 때 트리거가 찍어 둔 "취소 직전 상태" 다.
+    // tie 를 open 으로 되살리면 방장이 고르던 단계가 사라지고, closes_at 이 이미
+    // 지났으므로 1분 뒤 cron 이 같은 동점을 다시 만들어 낸다.
+    const back = plan?.cancelled_from ?? 'open';
+
+    const patch: { status: PlanStatus; closes_at?: string } = { status: back };
+
+    if (closesAt) {
+      // updatePlan 과 같은 규칙.
+      if (closesAt.getTime() <= Date.now()) throw new Error('마감 시각은 지금보다 뒤여야 해요');
+      patch.closes_at = closesAt.toISOString();
+    } else if (back === 'open' && plan && toDate(plan.closes_at).getTime() <= Date.now()) {
+      // 마감이 지난 채로 열면 1분 안에 cron 이 확정해 버린다. 화면이 마감을 다시 받아 온다.
+      throw new Error(REOPEN_NEEDS_DEADLINE);
+    }
+
+    const { data, error } = await supabase
+      .from('decision_plans')
+      .update(patch)
+      .eq('id', planId)
+      .eq('status', 'cancelled')
+      .select('id')
+      .maybeSingle();
+
+    if (error) throw new Error('정하기를 다시 열지 못했어요');
+    if (!data) throw new Error('이미 다시 열려 있어요');
+
+    // 상세도 같이 읽는다 — 목록만 읽으면 지금 보고 있는 화면의 status 가 안 바뀐다.
+    await Promise.all([get().fetchPlanDetail(planId), get().fetchPlans(groupId)]);
   },
 
   updatePlan: async (planId, groupId, patch) => {

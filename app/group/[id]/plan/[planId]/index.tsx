@@ -16,13 +16,13 @@ import {
   type ActionSheetItem,
 } from '@/components/ui';
 import { dayKey } from '@/features/calendar/MonthGrid';
-import { MeetAtCard, PlanHeader, ResultBars, Toast } from '@/features/plan';
+import { MeetAtCard, PlanHeader, ResultBars, Toast, type ToastAction } from '@/features/plan';
 import { useRealtimePlan } from '@/hooks/useRealtimePlan';
 import { formatDateTime, toDate } from '@/lib/format';
 import { kakaoDirectionsUrl } from '@/lib/kakao';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore } from '@/stores/groupStore';
-import { usePlanStore, type PlanOptionWithStats } from '@/stores/planStore';
+import { REOPEN_NEEDS_DEADLINE, usePlanStore, type PlanOptionWithStats } from '@/stores/planStore';
 import type { DecisionPlan, VoteValue } from '@/types/database';
 
 /** 남은 시간 문구를 살아 있게 하는 간격 */
@@ -30,6 +30,9 @@ const TICK_MS = 30_000;
 
 /** 토스트가 떠 있는 시간. CopyAddressPill 의 되돌림과 맞춘다. */
 const TOAST_MS = 1500;
+
+/** 「되돌리기」가 붙은 토스트는 더 오래 둔다 — 1.5초로는 읽고 손을 옮길 수 없다. */
+const TOAST_ACTION_MS = 5000;
 
 /** 동점이 아닐 때 매 렌더마다 새 Set 을 만들지 않으려고 */
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -46,6 +49,7 @@ export default function PlanDetailScreen() {
   const removeOption = usePlanStore((state) => state.removeOption);
   const resolveTie = usePlanStore((state) => state.resolveTie);
   const cancelPlan = usePlanStore((state) => state.cancelPlan);
+  const reopenPlan = usePlanStore((state) => state.reopenPlan);
   const deletePlan = usePlanStore((state) => state.deletePlan);
   const fetchPlanDetail = usePlanStore((state) => state.fetchPlanDetail);
 
@@ -58,7 +62,7 @@ export default function PlanDetailScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; action?: ToastAction } | null>(null);
 
   useEffect(() => {
     if (!members) void fetchMembers(groupId).catch(() => undefined);
@@ -72,7 +76,7 @@ export default function PlanDetailScreen() {
 
   useEffect(() => {
     if (toast === null) return;
-    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    const timer = setTimeout(() => setToast(null), toast.action ? TOAST_ACTION_MS : TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -144,18 +148,41 @@ export default function PlanDetailScreen() {
     [planId, resolveTie],
   );
 
-  // 되돌릴 수 없는 동작이라 한 번 더 묻는다. 확인은 시트 안에서 끝나므로
-  // (ActionSheetItem.confirm) 여기서는 동작만 한다.
+  // 취소를 무른다. 되돌리는 동작이라 확인 창으로 다시 묻지 않는다.
+  const handleReopen = useCallback(async () => {
+    setToast(null);
+    try {
+      await reopenPlan(planId, groupId);
+      setToast({ message: '정하기를 다시 열었어요' });
+    } catch (caught) {
+      // 마감이 지난 정하기는 "언제까지 정할지" 를 다시 받아야 연다.
+      if (caught instanceof Error && caught.message === REOPEN_NEEDS_DEADLINE) {
+        router.push({
+          pathname: '/group/[id]/plan/[planId]/edit',
+          params: { id: groupId, planId, reopen: '1' },
+        });
+        return;
+      }
+      Alert.alert('앗', caught instanceof Error ? caught.message : '다시 열지 못했어요');
+    }
+  }, [planId, groupId, reopenPlan, router]);
+
+  // 확인은 시트 안에서 끝나므로 (ActionSheetItem.confirm) 여기서는 동작만 한다.
+  // 되돌릴 수 있는 동작이라, 끝나고 토스트에 무를 길을 같이 띄운다.
   const handleCancelPlan = useCallback(async () => {
     try {
       await cancelPlan(planId, groupId);
       // cancelPlan 은 그룹의 목록만 다시 읽는다. 지금 보고 있는 화면의
       // plan.status 는 상세를 다시 읽어야 바뀐다.
       await fetchPlanDetail(planId);
+      setToast({
+        message: '정하기를 취소했어요',
+        action: { label: '되돌리기', onPress: () => void handleReopen() },
+      });
     } catch (caught) {
       Alert.alert('앗', caught instanceof Error ? caught.message : '취소하지 못했어요');
     }
-  }, [planId, groupId, cancelPlan, fetchPlanDetail]);
+  }, [planId, groupId, cancelPlan, fetchPlanDetail, handleReopen]);
 
   // 후보·표·알림은 물론 확정된 캘린더 일정까지 cascade 로 함께 사라진다
   // (events.plan_id on delete cascade). 그래서 확인 문구를 상태별로 나눈다.
@@ -215,10 +242,27 @@ export default function PlanDetailScreen() {
 
   // RLS 「plans: 생성자 또는 방장만 수정/삭제」 와 같은 조건.
   const canManage = plan.created_by === myId || isOwner;
+  const isCancelled = plan.status === 'cancelled';
+
+  // 취소와 삭제가 무엇을 남기고 무엇을 없애는지는 숫자로 말하는 편이 빠르다.
+  // 다만 후보가 아직 없으면 "후보 0개와 표 0개" 는 세지 않느니만 못하다.
+  const voteCount = options.reduce((sum, option) => sum + option.likes + option.dislikes, 0);
+  const stakes = options.length > 0 ? `후보 ${options.length}개와 표 ${voteCount}개` : null;
+
+  // 취소한 사람의 이름은 이미 들고 있는 멤버 목록에서 찾는다 — 이것 하나 때문에
+  // fetchPlanDetail 의 select 에 조인을 더할 일은 아니다.
+  // 탈퇴하면 cancelled_by 가 null 이 되고, 그때는 주체 없는 문구로 돌아간다.
+  const canceller = plan.cancelled_by
+    ? members?.find((member) => member.user_id === plan.cancelled_by)?.profile
+    : null;
+  const cancelledBy = canceller
+    ? { name: canceller.nickname, isMe: plan.cancelled_by === myId }
+    : null;
 
   if (canManage && (plan.status === 'open' || plan.status === 'tie')) {
     menuActions.push({
       label: '정하기 고치기',
+      icon: 'create-outline',
       onPress: () =>
         router.push({
           pathname: '/group/[id]/plan/[planId]/edit',
@@ -226,15 +270,30 @@ export default function PlanDetailScreen() {
         }),
     });
 
+    // 빨간 글자를 일부러 벗겼다. 취소는 표를 하나도 건드리지 않고 다시 열 수도 있다 —
+    // 아래 「정하기 삭제」와 같은 색으로 두면 둘이 같은 무게로 읽힌다.
     menuActions.push({
       label: '정하기 취소',
-      destructive: true,
+      icon: 'pause-circle-outline',
+      description: '투표만 멈춰요. 다시 열 수 있어요.',
       onPress: () => void handleCancelPlan(),
       confirm: {
         title: '이 정하기를 취소할까요?',
-        description: '정하기가 멈추고 되돌릴 수 없어요.',
+        description: stakes
+          ? `투표가 멈춰요. ${stakes}는 그대로 남고, 언제든 다시 열 수 있어요.`
+          : '투표가 멈춰요. 언제든 다시 열 수 있어요.',
         confirmLabel: '취소하기',
       },
+    });
+  }
+
+  if (canManage && isCancelled) {
+    menuActions.push({
+      label: '정하기 다시 열기',
+      icon: 'play-circle-outline',
+      description: '후보와 표를 그대로 두고 다시 투표해요.',
+      // 되돌리는 동작이라 확인을 붙이지 않는다. 잘못 눌러도 다시 취소하면 그만이다.
+      onPress: () => void handleReopen(),
     });
   }
 
@@ -242,29 +301,40 @@ export default function PlanDetailScreen() {
   if (isResolved && winner?.phone) {
     menuActions.push({
       label: '전화 걸기',
+      icon: 'call-outline',
       onPress: () => void Linking.openURL(`tel:${winner.phone}`).catch(() => undefined),
     });
   }
 
-  if (plan.status === 'no_winner' || plan.status === 'cancelled') {
+  // 다시 열 수 있는 사람에게는 이걸 안 보인다 — 「다시 열기」가 후보와 표를 그대로
+  // 살려 주는데 옆에 빈손으로 시작하는 길을 나란히 두면 무엇이 다른지 또 헷갈린다.
+  // 못 정한 것은 되살릴 게 없으므로 누구에게나 남는다.
+  if (plan.status === 'no_winner' || (isCancelled && !canManage)) {
     menuActions.push({
       label: '다시 만들기',
+      icon: 'add-circle-outline',
+      description: '새 정하기를 처음부터 시작해요.',
       onPress: () => router.push({ pathname: '/group/[id]/new-plan', params: { id: groupId } }),
     });
   }
 
   // 삭제는 어느 상태에서든 된다. 다만 확정된 것을 지우면 캘린더 일정까지 사라지므로
   // (events.plan_id on delete cascade) 그 경우만 문구를 다르게 쓴다.
+  // 이 화면에서 되돌릴 수 없는 동작은 이것 하나뿐이라, 빨간 글자도 이것 하나다.
   if (canManage) {
     menuActions.push({
       label: '정하기 삭제',
+      icon: 'trash-outline',
+      description: '후보와 표까지 완전히 사라져요.',
       destructive: true,
       onPress: () => void handleDeletePlan(),
       confirm: {
         title: '이 정하기를 지울까요?',
         description: isResolved
           ? '정해진 약속과 캘린더 일정이 함께 사라져요. 되돌릴 수 없어요.'
-          : '후보와 표가 전부 사라져요. 되돌릴 수 없어요.',
+          : stakes
+            ? `${stakes}가 완전히 사라져요. 되돌릴 수 없어요.`
+            : '이 정하기가 완전히 사라져요. 되돌릴 수 없어요.',
         confirmLabel: '지우기',
       },
     });
@@ -278,9 +348,10 @@ export default function PlanDetailScreen() {
         optionCount={options.length}
         tiedCount={tiedIds.size}
         isOwner={isOwner ?? false}
+        cancelledBy={cancelledBy}
         onBack={goBack}
         onMenu={menuActions.length === 0 ? undefined : () => setMenuOpen(true)}
-        onCopiedAddress={() => setToast('주소를 복사했어요')}
+        onCopiedAddress={() => setToast({ message: '주소를 복사했어요' })}
       />
 
       {/* 머리 위로 겹쳐 올라가는 본문 시트. 그룹 홈과 같은 골격이다. */}
@@ -411,7 +482,34 @@ export default function PlanDetailScreen() {
         </View>
       ) : null}
 
-      {toast ? <Toast message={toast} raised={isOpen || pickMode} /> : null}
+      {/*
+        ⋯ 안에만 두면 취소해 놓고 되돌리는 길을 못 찾는다. 토스트는 5초면 사라지고,
+        그 뒤에 마음이 바뀌는 편이 오히려 흔하다. 두 번째 색(secondary)인 것은
+        되돌리기가 이 화면에서 권하는 일은 아니기 때문이다.
+
+        토스트에 「되돌리기」가 떠 있는 동안은 감춘다 — 같은 일을 하는 것 둘이
+        위아래로 겹쳐 서면 서로 다른 일처럼 보인다. 토스트가 사라지면서 이 버튼이
+        자리를 넘겨받는다.
+      */}
+      {isCancelled && canManage && !toast?.action ? (
+        <View className="absolute left-5 right-5" style={{ bottom: bottomBar }}>
+          <Button
+            label="다시 열기"
+            variant="secondary"
+            size="lg"
+            onPress={() => void handleReopen()}
+          />
+        </View>
+      ) : null}
+
+      {toast ? (
+        <Toast
+          message={toast.message}
+          action={toast.action}
+          // 되돌리기가 붙은 토스트는 버튼을 감추고 그 자리에 선다.
+          raised={isOpen || pickMode || (isCancelled && canManage && !toast.action)}
+        />
+      ) : null}
 
       <ActionSheet
         visible={menuOpen}

@@ -156,6 +156,9 @@ export function buildFixtures(myId: string): Fixtures {
     confirmed_option_id: null,
     resolved_at: null,
     created_by: myId,
+    cancelled_by: null,
+    cancelled_at: null,
+    cancelled_from: null,
     created_at: iso(subDays(now, 1)),
     updated_at: iso(subDays(now, 1)),
     ...extra,
@@ -190,8 +193,14 @@ export function buildFixtures(myId: string): Fixtures {
     plan(PLAN.noWinner, GROUP.club, '7월 번개', 'no_winner', subDays(now, 7), {
       resolved_at: iso(subDays(now, 7)),
     }),
-    // ⑦ cancelled — 리스트 전체 흐리게
-    plan(PLAN.cancelled, GROUP.friday, '지난주 회식', 'cancelled', subDays(now, 3)),
+    // ⑦ cancelled — 리스트 전체 흐리게. 남이 취소한 경우라 머리에
+    //    "준서님이 …에 취소했어요" 가 뜬다. closes_at 이 이미 지났으므로
+    //    「다시 열기」의 마감 다시 정하기 갈래도 이 하나로 확인된다.
+    plan(PLAN.cancelled, GROUP.friday, '지난주 회식', 'cancelled', subDays(now, 3), {
+      cancelled_by: USER.junseo,
+      cancelled_at: iso(subDays(now, 3)),
+      cancelled_from: 'open',
+    }),
     // ⑧ resolved (장소 + 만날 시각). 4명짜리 그룹이라 결과 공유 문구가
     //    와이어프레임 16 의 "4명이 정했어요" 와 같은 조건이 된다.
     plan(PLAN.resolvedPlace, GROUP.friday, '지난달 모임 장소', 'resolved', subDays(now, 5), {
