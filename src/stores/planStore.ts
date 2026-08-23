@@ -244,12 +244,21 @@ export const usePlanStore = create<PlanState>((set, get) => ({
   },
 
   cancelPlan: async (planId, groupId) => {
-    const { error } = await supabase
+    // 상태 조건이 update 에 붙어 있어야 한다. 확인 시트를 열어 둔 사이 closes_at 이
+    // 지나면 매분 도는 cron 이 먼저 확정해 버리는데, 조건 없이 덮으면 status 만
+    // 'cancelled' 가 되고 confirm_plan_option() 이 만든 events 행은 그대로 남는다
+    // — 정하기는 취소됐는데 캘린더에는 약속이 있는 유령이 생긴다.
+    const { data, error } = await supabase
       .from('decision_plans')
       .update({ status: 'cancelled' })
-      .eq('id', planId);
+      .eq('id', planId)
+      .in('status', ['open', 'tie'])
+      .select('id')
+      .maybeSingle();
 
     if (error) throw new Error('정하기를 취소하지 못했어요');
+    if (!data) throw new Error('그 사이 마감돼서 결과가 나왔어요');
+
     await get().fetchPlans(groupId);
   },
 
