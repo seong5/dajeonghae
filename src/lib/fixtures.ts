@@ -337,6 +337,9 @@ export function buildFixtures(myId: string): Fixtures {
   // 겹침 배너를 보려면 같은 날 겹치는 일정이 둘 있어야 한다(모레 14–16 / 15–17).
   const at = (days: number, hour: number) => setHours(startOfDay(addDays(now, days)), hour);
 
+  // planId 는 인자로 받는다. source 에서 파생하면 그룹과 짝이 안 맞는 것을 못 잡는데,
+  // 홈·캘린더가 이 값으로 /group/{group_id}/plan/{plan_id} 를 만들기 때문에
+  // 어긋나면 남의 그룹 안에서 남의 플랜을 여는 화면이 나온다.
   const event = (
     eventId: string,
     title: string,
@@ -345,6 +348,7 @@ export function buildFixtures(myId: string): Fixtures {
     source: CalendarEvent['source'],
     groupId: string | null,
     locationName: string | null = null,
+    planId: string | null = null,
   ): CalendarEvent => ({
     id: eventId,
     group_id: groupId,
@@ -359,7 +363,7 @@ export function buildFixtures(myId: string): Fixtures {
     ends_at: iso(addHours(startsAt, hours)),
     all_day: false,
     source,
-    plan_id: source === 'decision' ? PLAN.resolved : null,
+    plan_id: planId,
     created_at: iso(subDays(now, 2)),
     updated_at: iso(subDays(now, 2)),
   });
@@ -405,8 +409,10 @@ export function buildFixtures(myId: string): Fixtures {
 
   // 캘린더 화면의 겹침 감지가 "시작 시각순" 을 전제로 하므로 정렬해서 넣는다.
   const events: CalendarEvent[] = [
-    event(id('501'), '연남 서서갈비', at(1, 19), 2, 'decision', GROUP.friday, '마포구 연남로 32'),
-    event(id('502'), '동아리 뒤풀이 답사', at(2, 14), 2, 'decision', GROUP.club, '신촌'),
+    // 확정 일정은 group_id 와 plan_id 가 같은 그룹이어야 한다 — 홈·캘린더가 둘을 합쳐
+    // 경로를 만든다. 501 은 금요일 모임의 resolvedPlace, 502 는 커플의 resolved 짝이다.
+    event(id('501'), '연남 서서갈비', at(1, 19), 2, 'decision', GROUP.friday, '마포구 연남로 32', PLAN.resolvedPlace),
+    event(id('502'), '점심 약속', at(2, 14), 2, 'decision', GROUP.couple, '합정', PLAN.resolved),
     event(id('503'), '치과', at(2, 15), 2, 'manual', null),
     event(id('504'), '본가 방문', at(9, 11), 2, 'manual', null),
   ];
