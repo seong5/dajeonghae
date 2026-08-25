@@ -1,4 +1,6 @@
 import 'react-native-url-polyfill/auto';
+// PKCE 가 s256 으로 계산되도록 crypto.subtle 을 채운다. 클라이언트를 만들기 전에.
+import '@/lib/webcrypto';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type SupportedStorage } from '@supabase/supabase-js';
