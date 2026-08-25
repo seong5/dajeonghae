@@ -155,7 +155,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // 사용자가 그냥 닫은 경우 — 에러가 아니다.
       if (result.type !== 'success') return;
 
-      const code = new URL(result.url).searchParams.get('code');
+      const params = new URL(result.url).searchParams;
+
+      // 카카오 동의 화면에서 「취소」를 누르면 code 대신 error=access_denied 가 옵니다.
+      // 이것도 사용자의 선택이지 실패가 아니라, 브라우저를 닫은 위 경우와 똑같이 조용히
+      // 돌아갑니다. 아래 문구로 떨어뜨리면 방금 그만두기로 한 사람에게 다시 시도를 권하게 됩니다.
+      if (params.get('error') === 'access_denied') return;
+
+      const code = params.get('code');
       if (!code) throw new Error('로그인 정보를 받지 못했어요. 다시 시도해 주세요.');
 
       const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
