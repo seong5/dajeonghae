@@ -5,17 +5,20 @@ Notion 공개 페이지는 이 파일을 붙여넣은 **게시본**입니다.
 
 | 파일 | 문서 | Notion 페이지 (비공개 초안) | 공개 URL |
 | --- | --- | --- | --- |
-| `terms.md` | 이용약관 | [다정해 이용약관](https://app.notion.com/p/3c0a3d41f82e81839583cf569dc34e97) | TODO(운영자): 게시 후 |
-| `privacy.md` | 개인정보 처리방침 | [다정해 개인정보 처리방침](https://app.notion.com/p/3c0a3d41f82e8134b4d6cdb06fdcef82) | TODO(운영자): 게시 후 |
+| `terms.md` | 이용약관 | [다정해 이용약관](https://app.notion.com/p/3c0a3d41f82e81839583cf569dc34e97) | <https://lively-sulfur-a39.notion.site/3c0a3d41f82e81839583cf569dc34e97> |
+| `privacy.md` | 개인정보 처리방침 | [다정해 개인정보 처리방침](https://app.notion.com/p/3c0a3d41f82e8134b4d6cdb06fdcef82) | <https://lively-sulfur-a39.notion.site/3c0a3d41f82e8134b4d6cdb06fdcef82> |
 
-Notion 페이지 두 개는 만들어 두었지만 **아직 웹에 게시하지 않았습니다.**
-게시 전에 남은 일은 **시행일을 정해 넣는 것 하나뿐입니다** — 두 문서의 머리말과
-개정 이력 표에 `TODO(운영자)` 로 표시된 자리입니다. 나머지 자리는 채워 두었습니다.
+**두 문서는 발행됐습니다.** 시행일 `2026-08-25`, 공개 URL 은 위 표의 오른쪽 칸입니다.
+같은 주소가 `src/lib/legal.ts` 의 `TERMS_URL` · `PRIVACY_URL` 에 들어가 있어,
+로그인 화면의 약관 줄과 「마이」 탭의 두 메뉴가 눌립니다.
 
-게시(Notion 우상단 → 공유 → 웹에 게시)한 뒤 나오는 `*.notion.site` 주소를 위 표의
-**공개 URL** 칸과 `src/lib/legal.ts` 의 `TERMS_URL` · `PRIVACY_URL` 에 넣으면 됩니다.
-주소가 채워지는 순간 로그인 화면의 약관 줄과 「마이」 탭의 두 메뉴가 살아납니다 —
-코드를 더 고칠 것은 없습니다.
+앞으로 문서를 고칠 때는 **이 폴더의 `.md` 를 먼저 고쳐 커밋한 뒤** 같은 Notion 페이지를
+갱신하세요. 주소가 바뀌지 않으므로 `legal.ts` 는 손댈 일이 없습니다.
+
+> ⚠️ **편집용 주소(`app.notion.com/p/…`)를 쓰면 안 됩니다.** 위 표의 가운데 칸이 그것이고,
+> 워크스페이스 멤버만 열 수 있습니다. 그걸 앱에 넣으면 일반 이용자도 App Store 심사자도
+> 문서를 볼 수 없어 **심사 5.1.1 로 반려**됩니다. 필요한 것은 「웹에 게시」 탭에 나타나는
+> `<워크스페이스>.notion.site/<제목>-<해시>` 주소입니다.
 
 ## 왜 원본을 여기 두나
 
@@ -47,8 +50,8 @@ Notion 페이지 두 개는 만들어 두었지만 **아직 웹에 게시하지 
 | 개인정보 보호책임자 이름 | `privacy.md` 8장 | ✅ 신성오 (운영자 겸임) |
 | 문의 이메일 | `privacy.md` 8장 | ✅ greenbi0852@gmail.com |
 | 사업자 정보 | — | 해당 없음 — 개인이 운영합니다. 나중에 사업자 등록을 하면 상호 · 대표자 · 등록번호를 약관 말미에 추가하세요 |
-| 시행일 | 두 문서의 머리말과 개정 이력 표 | ⬜ **게시하는 날짜로 채울 것** |
-| 공개 URL | 이 파일의 위 표, `src/lib/legal.ts` 의 `TERMS_URL` · `PRIVACY_URL` | ⬜ 웹에 게시한 뒤 |
+| 시행일 | 두 문서의 머리말과 개정 이력 표 | ✅ 2026-08-25 (게시하는 날로 잡음) |
+| 공개 URL | 이 파일의 위 표, `src/lib/legal.ts` 의 `TERMS_URL` · `PRIVACY_URL` | ✅ 게시 완료 |
 
 ## 초안이 조건부로 쓰인 부분
 
@@ -64,7 +67,8 @@ Notion 페이지 두 개는 만들어 두었지만 **아직 웹에 게시하지 
 > (`20260818071220_delete_account.sql` · `authStore.deleteAccount`),
 > `privacy.md` 5장과 `terms.md` 제12조를 실제 동작에 맞춰 고쳤습니다.
 >
-> **이제 발행을 막는 것은 시행일 하나뿐입니다.**
+> **발행이 끝났습니다.** 남은 것은 스토어 제출 단계에서 App Store Connect 의
+> Privacy Policy URL(General → App Privacy)에 위 주소를 등록하는 것입니다.
 
 ## 문서와 코드가 어긋나면 안 되는 지점
 
