@@ -6,7 +6,7 @@ import { Avatar, Button, Card, Field, Screen } from '@/components/ui';
 import { usePickImage } from '@/hooks/usePickImage';
 import { describePushAvailability } from '@/hooks/usePushRegistration';
 import { disableFixtures, enableFixtures, fixtureMode } from '@/lib/fixtures';
-import { POLICY_URL } from '@/lib/legal';
+import { PRIVACY_URL, TERMS_URL, openLegal } from '@/lib/legal';
 import { useAuthStore } from '@/stores/authStore';
 import { useEventStore } from '@/stores/eventStore';
 import { useGroupStore } from '@/stores/groupStore';
@@ -260,8 +260,13 @@ export default function ProfileScreen() {
           last={false}
         />
         <MenuRow
-          label="약관 및 정책"
-          onPress={POLICY_URL ? () => void Linking.openURL(POLICY_URL) : undefined}
+          label="이용약관"
+          onPress={TERMS_URL ? () => openLegal(TERMS_URL) : undefined}
+          last={false}
+        />
+        <MenuRow
+          label="개인정보 처리방침"
+          onPress={PRIVACY_URL ? () => openLegal(PRIVACY_URL) : undefined}
           last={false}
         />
         <MenuRow

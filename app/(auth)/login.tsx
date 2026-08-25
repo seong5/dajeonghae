@@ -2,11 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LoginHero, SocialButton } from '@/features/auth';
-import { POLICY_URL } from '@/lib/legal';
+import { PRIVACY_URL, TERMS_URL, openLegal } from '@/lib/legal';
 import { useAuthStore } from '@/stores/authStore';
 
 // 웹에서 로그인 팝업이 스스로 닫히도록.
@@ -91,26 +91,33 @@ export default function LoginScreen() {
 
 /**
  * 시안은 한 줄이지만 줄 수를 제한하지 않습니다 — 기기 글꼴을 키우면 잘립니다.
- * 문서가 아직 발행 전이라(POLICY_URL 이 빈 문자열) 그동안은 누를 수 없는 안내 문구입니다.
+ *
+ * 문서가 둘이라 밑줄 두 곳이 각각 다른 주소로 갑니다. 그래서 줄 전체를 Pressable 로
+ * 감싸지 않고 중첩 Text 에 onPress 를 겁니다. 아직 발행 전이라(주소가 빈 문자열)
+ * onPress 가 undefined 가 되어 그동안은 누를 수 없는 안내 문구로 보입니다.
  */
 function PolicyNote() {
-  const line = (
-    <Text className="text-center text-[11px] leading-[18px] text-ink-muted">
-      시작 전에 <Text className="underline">이용약관</Text>과{' '}
-      <Text className="underline">개인정보 처리방침</Text>을 확인해 주세요
-    </Text>
-  );
-
-  if (!POLICY_URL) return <View className="px-2 pt-1">{line}</View>;
-
   return (
-    <Pressable
-      onPress={() => void Linking.openURL(POLICY_URL)}
-      accessibilityRole="link"
-      accessibilityLabel="이용약관과 개인정보 처리방침"
-      className="px-2 pt-1 active:opacity-60"
-    >
-      {line}
-    </Pressable>
+    <View className="px-2 pt-1">
+      <Text className="text-center text-[11px] leading-[18px] text-ink-muted">
+        시작 전에{' '}
+        <Text
+          className="underline"
+          accessibilityRole="link"
+          onPress={TERMS_URL ? () => openLegal(TERMS_URL) : undefined}
+        >
+          이용약관
+        </Text>
+        과{' '}
+        <Text
+          className="underline"
+          accessibilityRole="link"
+          onPress={PRIVACY_URL ? () => openLegal(PRIVACY_URL) : undefined}
+        >
+          개인정보 처리방침
+        </Text>
+        을 확인해 주세요
+      </Text>
+    </View>
   );
 }
