@@ -77,7 +77,7 @@ Notion 공개 페이지는 이 파일을 붙여넣은 **게시본**입니다.
 | 문서 내용 | 근거 |
 | --- | --- |
 | 수집 항목 전체 | `supabase/migrations/20260811054505_schema.sql` 의 테이블 컬럼 |
-| 카카오는 닉네임 · 프로필 사진만 | `README.md` 카카오 설정 절차, `handle_new_user()` |
+| 카카오는 닉네임 · 이메일 · 프로필 사진(선택)만 | 카카오 콘솔의 **동의항목** 설정. 닉네임과 이메일이 필수, 사진이 선택입니다. **콘솔에서 동의항목을 바꾸면 `privacy.md` 1-1 표를 반드시 같이 고칠 것** |
 | 모임 멤버만 조회 가능 | `supabase/migrations/20260811054614_rls.sql` |
 | 알림은 3종 + 동점 안내 | `notification_queue.kind` 체크 제약 |
 | 확정 규칙 3갈래 | `supabase/migrations/20260811054759_resolution.sql` |

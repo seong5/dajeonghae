@@ -182,11 +182,11 @@ supabase gen types typescript --linked > src/types/database.ts
    | --- | --- | --- |
    | 닉네임 | `profile_nickname` | **필수 동의** |
    | 프로필 사진 | `profile_image` | **선택 동의** |
-   | 카카오계정(이메일) | `account_email` | **사용 안 함** ← 켜지 마세요 |
+   | 카카오계정(이메일) | `account_email` | **필수 동의** |
 
-   > 이메일을 켜면 `docs/legal/privacy.md` 의 「카카오 로그인에서는 이메일을 요청하지
-   > 않습니다」가 거짓이 됩니다. 게다가 `account_email` 필수 동의는 **비즈 앱 전환**이
-   > 필요해 개인 앱에서는 어차피 막힙니다.
+   > **동의항목을 바꾸면 `docs/legal/privacy.md` 의 1-1 표를 반드시 같이 고쳐야 합니다.**
+   > 처리방침이 무엇을 받는지 항목별로 약속하고 있어, 콘솔과 어긋나는 순간 문서가
+   > 거짓이 됩니다. (실제로 한 번 어긋난 적이 있어 바로잡았습니다.)
    >
    > 사진을 선택 동의로 둔 것은 거절해도 지장이 없기 때문입니다 — `handle_new_user()`
    > 가 `avatar_url` 에 `null` 을 넣고 앱이 이름 첫 글자 아바타로 떨어집니다.
@@ -195,8 +195,9 @@ supabase gen types typescript --linked > src/types/database.ts
 #### Supabase 대시보드
 
 7. **Authentication → Sign In / Providers → Kakao** 를 켜고 #3 · #4 입력.
-   **"Allow users without an email" 도 함께 켭니다** — `account_email` 을 받지 않으므로
-   켜지 않으면 가입이 거부됩니다.
+   `account_email` 이 필수 동의라 이메일은 항상 들어옵니다. 그래도
+   **"Allow users without an email" 은 켜 두는 편이 낫습니다** — 나중에 동의항목을
+   선택으로 되돌릴 여지가 남고, 켜 둔다고 손해는 없습니다.
 8. **Authentication → URL Configuration → Redirect URLs** 에 앱 콜백 추가
    - 개발 빌드 / 실기기: `dajeonghae://auth-callback`
    - Expo Go: 터미널에 찍히는 `exp://192.168.x.x:8081/--/auth-callback` 도 함께 등록.
