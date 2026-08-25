@@ -136,26 +136,90 @@ supabase gen types typescript --linked > src/types/database.ts
 
 같은 화면의 **Leaked password protection** 은 켜 두는 걸 권합니다.
 
-### 3-1. 카카오 로그인 (선택 — 나중에)
+### 3-1. 카카오 로그인
 
-앱의 카카오 버튼은 지금 "준비 중" 으로 비활성화돼 있습니다. 아래를 마치면 열 수 있습니다.
+앱의 카카오 버튼은 **이미 살아 있습니다** (`app/(auth)/login.tsx:66`).
+"준비 중" 으로 꺼져 있는 것은 Apple 로그인 쪽입니다. 지금 카카오 버튼을 누르면
+아래 프로바이더 설정이 없어 실패하므로, 이 절차를 마쳐야 실제로 로그인됩니다.
 
-> ⚠️ 카카오 로그인을 붙일 때 **WebCrypto 폴리필도 같이** 넣어야 합니다.
-> React Native 에는 `crypto.subtle` 이 없어 PKCE 가 `plain` 으로 폴백합니다
-> (앱 로그에 경고가 뜹니다). `expo-crypto` 로 `crypto.subtle.digest` 를 채워 주세요.
-> 이메일+비밀번호 흐름은 PKCE 를 타지 않아 지금은 문제가 없습니다.
+> ✅ **WebCrypto 폴리필은 들어갔습니다** — `src/lib/webcrypto.ts`.
+> Hermes 에는 `crypto.subtle` 이 없어 PKCE code challenge 가 `s256` 이 아니라
+> `plain` 으로 떨어지고 있었습니다. `expo-crypto` 로 `crypto.subtle.digest` 와
+> `getRandomValues` 를 채워 해결했습니다. 자세한 근거는 그 파일 머리 주석에 있습니다.
+> (이메일+비밀번호 흐름은 PKCE 를 타지 않아 원래 영향이 없었습니다.)
 
-1. [카카오 개발자 콘솔](https://developers.kakao.com) → 애플리케이션 추가
-2. **카카오 로그인** 활성화, **동의 항목**에서 닉네임·프로필 사진 체크
-3. **보안 → Client Secret** 생성
-4. 카카오의 **Redirect URI** 에 Supabase 콜백 주소 등록:
-   `https://<프로젝트>.supabase.co/auth/v1/callback`
-5. Supabase 대시보드 → **Authentication → Providers → Kakao** 를 켜고 REST API 키(client id)와 client secret 입력
-6. Supabase → **Authentication → URL Configuration → Redirect URLs** 에 앱 콜백 추가
+**앱에 넣을 값은 하나도 없습니다.** `.env` 도 `src/lib/env.ts` 도 손대지 않습니다 —
+`EXPO_PUBLIC_` 이 붙는 순간 번들에 박혀 누구나 꺼내 쓸 수 있게 됩니다.
+아래 값들은 전부 두 콘솔 안에서만 오갑니다.
+
+| # | 값 | 얻는 곳 | 넣는 곳 |
+| --- | --- | --- | --- |
+| 1 | `https://<프로젝트>.supabase.co` | 고정 | 카카오 → 웹 플랫폼 도메인 |
+| 2 | `https://<프로젝트>.supabase.co/auth/v1/callback` | 고정 | 카카오 → 리다이렉트 URI |
+| 3 | **REST API 키** | 카카오 → 앱 → 플랫폼 키 | Supabase → Kakao 프로바이더 `Client ID` |
+| 4 | **Client Secret** | 카카오 → 앱 → 플랫폼 키 | Supabase → Kakao 프로바이더 `Client Secret` |
+| 5 | `dajeonghae://auth-callback` | 앱이 생성 (`authStore.ts:20`) | Supabase → Redirect URLs |
+| 6 | `exp://192.168.x.x:8081/--/auth-callback` | Expo Go 실행 시 터미널 | Supabase → Redirect URLs |
+| 7 | REST API 키 (**#3 과 같은 키**) | 위와 동일 | Supabase → Edge Functions → Secrets (아래 4장) |
+
+#### 카카오 개발자 콘솔
+
+> ⚠️ **콘솔 메뉴가 바뀌었습니다.** 리다이렉트 URI 와 클라이언트 시크릿이 예전의
+> 「제품 설정 → 카카오 로그인 → 일반/고급」이 아니라 **[앱] → [플랫폼 키] → [REST API 키]**
+> 아래에 있습니다. 「카카오 로그인」 메뉴에는 사용 설정과 동의항목만 남았습니다.
+
+1. [카카오 개발자 콘솔](https://developers.kakao.com/console/app) → 애플리케이션 추가
+2. **[앱] → [플랫폼 키]** 에서 **웹 도메인**에 #1 등록.
+   이걸 먼저 해야 리다이렉트 URI 등록란이 열립니다.
+3. **[앱] → [플랫폼 키] → [REST API 키] → [리다이렉트 URI]** 에 #2 등록
+   (틀리면 로그인할 때 `KOE006`)
+4. **[카카오 로그인] → [사용 설정]** 을 **ON** (안 켜면 `KOE004`)
+5. **[앱] → [플랫폼 키] → [REST API 키] → [클라이언트 시크릿]** 코드 생성 후
+   **활성화 상태를 「사용함」으로** 바꾸기
+   (생성만 하고 「사용 안 함」이면 Supabase 는 secret 을 보내는데 카카오가 안 받아 실패합니다)
+6. **[카카오 로그인] → [동의항목]** 을 아래대로 설정
+   | 항목 | ID | 설정 |
+   | --- | --- | --- |
+   | 닉네임 | `profile_nickname` | **필수 동의** |
+   | 프로필 사진 | `profile_image` | **선택 동의** |
+   | 카카오계정(이메일) | `account_email` | **사용 안 함** ← 켜지 마세요 |
+
+   > 이메일을 켜면 `docs/legal/privacy.md` 의 「카카오 로그인에서는 이메일을 요청하지
+   > 않습니다」가 거짓이 됩니다. 게다가 `account_email` 필수 동의는 **비즈 앱 전환**이
+   > 필요해 개인 앱에서는 어차피 막힙니다.
+   >
+   > 사진을 선택 동의로 둔 것은 거절해도 지장이 없기 때문입니다 — `handle_new_user()`
+   > 가 `avatar_url` 에 `null` 을 넣고 앱이 이름 첫 글자 아바타로 떨어집니다.
+   > 반면 닉네임이 없으면 `'친구'` 가 되어 모임에서 서로를 못 알아봅니다.
+
+#### Supabase 대시보드
+
+7. **Authentication → Sign In / Providers → Kakao** 를 켜고 #3 · #4 입력.
+   **"Allow users without an email" 도 함께 켭니다** — `account_email` 을 받지 않으므로
+   켜지 않으면 가입이 거부됩니다.
+8. **Authentication → URL Configuration → Redirect URLs** 에 앱 콜백 추가
    - 개발 빌드 / 실기기: `dajeonghae://auth-callback`
-   - Expo Go: 터미널에 찍히는 `exp://192.168.x.x:8081/--/auth-callback` 도 함께 등록
+   - Expo Go: 터미널에 찍히는 `exp://192.168.x.x:8081/--/auth-callback` 도 함께 등록.
+     IP 가 바뀔 때마다 다시 등록해야 하니 `exp://**` 로 넣어 두면 편합니다 —
+     **개발용입니다. 배포 전에 지우세요.**
+
+#### 막혔을 때
+
+| 증상 | 원인 |
+| --- | --- |
+| `KOE004` | 카카오 로그인 사용 설정이 OFF (4번) |
+| `KOE006` | 리다이렉트 URI 불일치 (3번) — 끝의 `/auth/v1/callback` 확인 |
+| 카카오가 secret 을 거부 | 클라이언트 시크릿이 「사용 안 함」 (5번) |
+| `requested path is invalid` | Supabase Redirect URLs 누락 (8번) |
+| 앱에 "Kakao 프로바이더를 켜 주세요" | 7번 미완 (`src/stores/authStore.ts:332`) |
+| 로그인은 됐는데 닉네임이 `친구` | 동의항목에서 `profile_nickname` 이 필수가 아님 (6번) |
 
 ### 4. Edge Function 배포
+
+> **CLI 없이도 됩니다.** 시크릿은 대시보드 → **Edge Functions → Secrets** 에서
+> 직접 넣을 수 있고, 키가 셸 기록에 남지 않아 오히려 안전합니다.
+> `kakao-search` 는 **이미 배포돼 있으므로**, 장소 검색은 `KAKAO_REST_API_KEY`
+> 하나만 넣으면 살아납니다. 여기 쓰는 값은 3-1 의 REST API 키와 **같은 키**입니다.
 
 ```bash
 supabase secrets set KAKAO_REST_API_KEY=<카카오 REST API 키>
