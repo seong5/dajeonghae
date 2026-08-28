@@ -1,0 +1,35 @@
+-- ============================================================
+-- is_group_owner_path() 를 PUBLIC 에서 회수한다.
+--
+-- 20260820133530_group_image.sql 이 이 함수를 만들면서, 이 저장소의 다른 헬퍼
+-- 12개가 전부 지킨 마무리를 빠뜨렸다. 그래서 **로그인하지 않은 anon 도**
+-- /rest/v1/rpc/is_group_owner_path 로 부를 수 있는 상태다
+-- (Supabase database linter 0028_anon_security_definer_function_executable).
+--
+-- ── 지금 새는 것은 없다 ─────────────────────────────────────
+--
+-- 내부에서 is_group_owner() → auth.uid() 를 보는데 anon 은 그 값이 null 이라
+-- 언제나 false 가 나온다. 폴더명을 uuid 로 캐스트하기 전에 정규식으로 모양을
+-- 먼저 확인하므로 에러도 나지 않는다.
+--
+-- 그래도 회수하는 이유는, 이 함수가 **security definer 로 group_members 를
+-- 읽는** 함수이기 때문이다. 지금은 본문이 우연히 안전할 뿐이고, 나중에 한 줄만
+-- 바뀌어도 그날부터 익명 열람 창구가 된다. 방어선을 코드가 아니라 권한에 둔다.
+--
+-- ── revoke 와 grant 는 반드시 같이 ─────────────────────────
+--
+-- `revoke ... from public` 은 authenticated 의 권한까지 함께 걷어간다 —
+-- authenticated 는 PUBLIC 의 멤버라서 PUBLIC 을 통해 EXECUTE 를 받고 있다
+-- (20260811055646_harden_functions.sql 머리말이 짚은 함정을 뒤집은 경우다).
+--
+-- 이 함수는 20260820133530 의 storage 정책 셋
+-- (group-images: 방장만 올린다 / 바꾼다 / 지운다) 이 **호출자 권한으로** 부른다.
+-- grant 를 빠뜨리면 정책 평가가 permission denied for function 으로 실패해
+-- 모임 대표 사진의 업로드·교체·삭제가 즉시 전부 깨진다.
+--
+-- 세 정책 모두 `to authenticated` 라 anon 은 애초에 평가 대상이 아니고,
+-- service_role 은 RLS 를 우회하므로 둘 다 영향받지 않는다.
+-- ============================================================
+
+revoke execute on function public.is_group_owner_path(text) from public, anon;
+grant  execute on function public.is_group_owner_path(text) to authenticated;
