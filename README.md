@@ -288,6 +288,27 @@ npm run fn:serve          # Edge Function 로컬 실행
 - 사용자에게 보이는 문구는 **한국어, 다정한 말투**로 씁니다.
 - 결제는 아직 없습니다. `groups.plan` 컬럼(`free`/`pro`)만 미리 있습니다.
 
+### Supabase advisor 에서 나오는 것들
+
+대시보드 **Advisors** 나 `get_advisors` 를 돌리면 항목이 여럿 뜹니다.
+**의도한 것과 아직 안 고친 것을 섞지 마세요.** 섞이면 진짜 할 일이 소음에 묻힙니다.
+
+**의도한 것 — 그대로 둡니다**
+
+| 항목 | 대상 | 왜 그대로 두나 |
+| --- | --- | --- |
+| `0008 rls_enabled_no_policy` (INFO) | `private.runtime_config` · `private.rate_limits` | RLS 만 켜고 정책을 **일부러** 안 만들었습니다. 「정책 없음 = 아무도 접근 못 함」이 의도입니다. 접근하는 함수는 소유자 권한으로 돌아 지나갑니다. |
+| `0029 authenticated_security_definer_function_executable` (WARN) × 14 | `is_group_member` 등 RLS 헬퍼와 앱이 부르는 RPC | RLS 정책은 **호출자 권한으로** 평가됩니다. `authenticated` 에서 회수하면 앱이 죽습니다. |
+
+근거는 코드에도 적혀 있습니다 — `20260811055646_harden_functions.sql` 말미(`runtime_config`),
+`20260826092740_kakao_search_rate_limit.sql`(`rate_limits`).
+
+**아직 안 고친 것 — 할 일입니다**
+
+| 항목 | 무엇 |
+| --- | --- |
+| `auth_leaked_password_protection` (WARN) | 유출 비밀번호 차단(HaveIBeenPwned)이 꺼져 있습니다. 카카오 로그인이 주 경로여도 이메일 가입이 열려 있는 한 유효한 위험입니다. 대시보드 → Authentication 설정에서 켭니다. |
+
 ## 라이선스
 
 [MIT](./LICENSE)
