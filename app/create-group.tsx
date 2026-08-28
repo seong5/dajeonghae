@@ -1,18 +1,25 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 
 import { GroupAvatar } from '@/components/GroupAvatar';
 import { Button, Field, Screen } from '@/components/ui';
 import { usePickImage, type PickedImage } from '@/hooks/usePickImage';
-import { useGroupStore } from '@/stores/groupStore';
+import { GroupQuotaError, useGroupStore } from '@/stores/groupStore';
 
 export default function CreateGroupScreen() {
   const router = useRouter();
   const createGroup = useGroupStore((state) => state.createGroup);
   const updateGroupImage = useGroupStore((state) => state.updateGroupImage);
+  const fetchQuota = useGroupStore((state) => state.fetchQuota);
+  const quota = useGroupStore((state) => state.quota);
   const pickImage = usePickImage();
+
+  // 몇 개나 만들었는지 미리 알려 준다. 못 읽으면 그 줄만 빠지고 만들기는 그대로다.
+  useEffect(() => {
+    void fetchQuota();
+  }, [fetchQuota]);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -48,6 +55,15 @@ export default function CreateGroupScreen() {
       // 모달을 닫고 바로 그룹 안으로 들어간다.
       router.dismissTo({ pathname: '/group/[id]', params: { id: group.id } });
     } catch (caught) {
+      // 개수 상한은 이름 문제가 아니다. 이름 입력칸 아래 빨간 글씨로 붙이면
+      // 이름을 고치려 들게 되므로, 무엇을 해야 하는지까지 알려 주는 Alert 로 뺀다.
+      if (caught instanceof GroupQuotaError) {
+        Alert.alert(
+          `그룹을 ${quota?.allowed ?? 5}개 다 만들었어요`,
+          '안 쓰는 그룹을 지우면 새로 만들 수 있어요.\n초대로 들어온 그룹은 개수에 안 들어가요.',
+        );
+        return;
+      }
       setError(caught instanceof Error ? caught.message : '그룹을 만들지 못했어요');
     } finally {
       setSaving(false);
@@ -116,7 +132,11 @@ export default function CreateGroupScreen() {
 
       <View className="mt-2 rounded-2xl border border-surface-border bg-surface p-4">
         <Text className="text-xs leading-5 text-ink-subtle">
-          인원 제한은 없어요. 만든 사람이 방장이 되고, 초대코드는 언제든 새로 만들 수 있어요.
+          그룹 인원에는 제한이 없어요. 만든 사람이 방장이 되고, 초대코드는 언제든 새로 만들 수
+          있어요.{'\n'}
+          직접 만들 수 있는 그룹은 {quota?.allowed ?? 5}개까지예요 — 초대로 들어온 그룹은 개수에
+          안 들어가요.
+          {quota ? ` (지금 ${quota.used}개)` : ''}
         </Text>
       </View>
     </Screen>

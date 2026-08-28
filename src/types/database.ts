@@ -593,6 +593,11 @@ export type Database = {
         Args: { p_code: string };
         Returns: Database['public']['Tables']['groups']['Row'];
       };
+      /** returns table 이라 한 줄짜리 배열로 온다. */
+      my_group_quota: {
+        Args: Record<string, never>;
+        Returns: { used: number; allowed: number }[];
+      };
       rotate_invite_code: {
         Args: { p_group_id: string };
         Returns: string;

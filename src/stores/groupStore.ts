@@ -18,6 +18,21 @@ export interface GroupSummary extends Group {
   memberCount: number | null;
 }
 
+/** 내가 **만든** 그룹이 몇 개인지. `my_group_quota` RPC 가 서버에서 센다. */
+export interface GroupQuota {
+  used: number;
+  allowed: number;
+}
+
+/**
+ * 그룹 개수 상한에 걸렸다.
+ *
+ * 이름이 잘못된 게 아니라서 화면이 다르게 보여 준다 — 이름 입력칸 아래
+ * 빨간 글씨로 붙이면 사용자가 이름을 고치려 든다.
+ * (planStore 의 optionInsertError 와 같은, 에러 코드로 갈라 주는 패턴)
+ */
+export class GroupQuotaError extends Error {}
+
 export interface MemberWithProfile {
   user_id: string;
   role: GroupRole;
@@ -30,7 +45,14 @@ interface GroupState {
   loading: boolean;
   membersByGroup: Record<string, MemberWithProfile[]>;
 
+  /**
+   * 내가 만든 그룹 개수. null 은 "0개" 가 아니라 "못 셌다" 다 —
+   * memberCount 와 같은 규칙이고, 화면은 이때 개수 줄을 아예 그리지 않는다.
+   */
+  quota: GroupQuota | null;
+
   fetchGroups: () => Promise<void>;
+  fetchQuota: () => Promise<void>;
   createGroup: (name: string, description?: string) => Promise<Group>;
   joinByCode: (code: string) => Promise<Group>;
   fetchMembers: (groupId: string) => Promise<void>;
@@ -60,6 +82,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   groups: [],
   loading: false,
   membersByGroup: {},
+  quota: null,
 
   fetchGroups: async () => {
     const fixtures = activeFixtures();
@@ -121,11 +144,38 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       p_description: description?.trim() || null,
     });
 
-    if (error) throw new Error(error.message || '그룹을 만들지 못했어요');
+    if (error) {
+      // create_group 이 던지는 다른 예외는 42501(로그인 필요) 하나뿐이라,
+      // 이 RPC 에서 P0001 은 곧 개수 초과다. 문구는 DB 가 이미 한국어로 말해 준다.
+      if (error.code === 'P0001') throw new GroupQuotaError(error.message);
+      throw new Error(error.message || '그룹을 만들지 못했어요');
+    }
     if (!data) throw new Error('그룹을 만들지 못했어요');
 
     await get().fetchGroups();
+    // 개수는 곁가지다. 못 읽어도 그룹은 이미 만들어졌으므로 기다리지 않는다.
+    void get().fetchQuota();
     return data;
+  },
+
+  fetchQuota: async () => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      set({ quota: fixtures.quota });
+      return;
+    }
+
+    // 앱이 직접 셀 수 없다 — fetchGroups 는 group_members 를 타고 오므로
+    // **내가 만들고 나간 그룹이 빠진다.** 서버가 세야 숫자가 맞는다.
+    const { data, error } = await supabase.rpc('my_group_quota');
+    if (error) {
+      // 개수를 못 읽는다고 그룹 만들기를 막을 이유는 없다. 안내 한 줄이 빠질 뿐이다.
+      console.warn('만든 그룹 수를 읽지 못했어요', error.code, error.message);
+      return;
+    }
+
+    // returns table 이라 한 줄짜리 배열로 온다.
+    set({ quota: data?.[0] ?? null });
   },
 
   joinByCode: async (code) => {
@@ -356,6 +406,9 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     set((state) => ({
       groups: state.groups.filter((group) => group.id !== groupId),
     }));
+
+    // 지운 만큼 만들 수 있는 개수가 돌아온다.
+    void get().fetchQuota();
   },
 
   getGroup: (groupId) => get().groups.find((group) => group.id === groupId),

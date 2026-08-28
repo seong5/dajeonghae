@@ -227,6 +227,11 @@ export default function GroupSettingsScreen() {
     if (!managing) return [];
     const nickname = managing.profile?.nickname ?? '이 멤버';
 
+    // 내가 만든 그룹이면 한 줄 더 붙인다. 넘기고 나면 삭제 권한이 없어져
+    // (그룹 삭제는 role 기준) 이 그룹은 내가 만든 개수에서 영영 안 빠진다.
+    // 되돌릴 수 없는 행동 직전이 이걸 알릴 유일한 자리다.
+    const createdByMe = !!group?.created_by && group.created_by === myId;
+
     return [
       {
         label: '방장 넘기기',
@@ -240,7 +245,8 @@ export default function GroupSettingsScreen() {
         confirm: {
           title: `${nickname}님에게 방장을 넘길까요?`,
           description:
-            '넘기고 나면 나는 일반 멤버가 돼요. 되돌리려면 새 방장이 다시 넘겨 줘야 해요.',
+            '넘기고 나면 나는 일반 멤버가 돼요. 되돌리려면 새 방장이 다시 넘겨 줘야 해요.' +
+            (createdByMe ? '\n내가 만든 그룹 개수에는 그대로 남아요.' : ''),
           confirmLabel: '넘기기',
         },
       },
@@ -261,7 +267,7 @@ export default function GroupSettingsScreen() {
         },
       },
     ];
-  }, [managing, groupId, transferOwnership, kickMember]);
+  }, [managing, groupId, transferOwnership, kickMember, group?.created_by, myId]);
 
   const creator = group?.created_by
     ? list.find((member) => member.user_id === group.created_by)

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, Text, View } from 'react-native';
 
 import { Avatar, Button, Card, Field, Screen } from '@/components/ui';
@@ -9,7 +9,7 @@ import { disableFixtures, enableFixtures, fixtureMode } from '@/lib/fixtures';
 import { PRIVACY_URL, TERMS_URL, openLegal } from '@/lib/legal';
 import { useAuthStore } from '@/stores/authStore';
 import { useEventStore } from '@/stores/eventStore';
-import { useGroupStore } from '@/stores/groupStore';
+import { useGroupStore, type GroupQuota } from '@/stores/groupStore';
 import { useNotificationStore } from '@/stores/notificationStore';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 
@@ -22,6 +22,13 @@ export default function ProfileScreen() {
   const updateNickname = useAuthStore((state) => state.updateNickname);
   const updateAvatar = useAuthStore((state) => state.updateAvatar);
   const removeAvatar = useAuthStore((state) => state.removeAvatar);
+
+  const quota = useGroupStore((state) => state.quota);
+  const fetchQuota = useGroupStore((state) => state.fetchQuota);
+
+  useEffect(() => {
+    void fetchQuota();
+  }, [fetchQuota]);
 
   const [editing, setEditing] = useState(false);
   const [nickname, setNickname] = useState(profile?.nickname ?? '');
@@ -164,6 +171,7 @@ export default function ProfileScreen() {
 
     await Promise.all([
       useGroupStore.getState().fetchGroups(),
+      useGroupStore.getState().fetchQuota(),
       useEventStore.getState().fetchMonth(new Date()),
       useNotificationStore.getState().fetchNotifications(),
     ]).catch(() => undefined);
@@ -252,6 +260,9 @@ export default function ProfileScreen() {
       </View>
 
       <NotificationStatus available={push.available} reason={push.reason} />
+
+      {/* quota 가 null 이면 "0개" 가 아니라 "못 셌다" 다 — 아무것도 그리지 않는다. */}
+      {quota ? <GroupQuotaStatus quota={quota} /> : null}
 
       <View className="overflow-hidden rounded-2xl border border-surface-border bg-surface">
         <MenuRow
@@ -353,6 +364,59 @@ function NotificationStatus({ available, reason }: { available: boolean; reason?
           <Text className="text-[15px] font-semibold text-brand-800">알림이 꺼져 있어요</Text>
           <Text className="text-[13px] leading-5 text-brand-800 opacity-90">
             {reason ?? '기기 설정에서 켜 주세요'}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * 내가 만든 그룹이 몇 개인지.
+ *
+ * NotificationStatus 와 같은 골격이다 — 평소엔 차분한 Card, 다 차면 코랄 경고.
+ * 성격이 같기 때문이다: 평소엔 굳이 볼 일 없고, 어긋났을 때만 중요해진다.
+ *
+ * 숫자만 두면 "홈엔 그룹이 3개인데 왜 1이지?" 가 된다 — 초대로 들어온 그룹은
+ * 세지 않기 때문이다. 그 말을 항상 같이 둔다.
+ */
+function GroupQuotaStatus({ quota }: { quota: GroupQuota }) {
+  const left = Math.max(quota.allowed - quota.used, 0);
+
+  if (left > 0) {
+    return (
+      <Card>
+        <View className="flex-row items-center gap-3.5">
+          <View className="h-10 w-10 items-center justify-center rounded-xl bg-accent-100">
+            <Ionicons name="people-outline" size={19} color="#118069" />
+          </View>
+          <View className="flex-1 gap-0.5">
+            <Text className="text-[15px] font-semibold text-ink">
+              내가 만든 그룹 {quota.used}/{quota.allowed}
+            </Text>
+            <Text className="text-[13px] leading-5 text-ink-muted">
+              그룹을 {left}개 더 만들 수 있어요.{'\n'}
+              초대로 들어온 그룹은 개수에 안 들어가요.
+            </Text>
+          </View>
+        </View>
+      </Card>
+    );
+  }
+
+  // 문구는 create-group 의 초과 Alert 와 같은 말을 쓴다 — 두 곳에서 같은 안내를 듣게.
+  return (
+    <View className="rounded-2xl border border-brand-200 bg-brand-100 p-4">
+      <View className="flex-row items-center gap-3.5">
+        <View className="h-10 w-10 items-center justify-center rounded-xl bg-brand-50">
+          <Ionicons name="people-outline" size={19} color="#932E19" />
+        </View>
+        <View className="flex-1 gap-0.5">
+          <Text className="text-[15px] font-semibold text-brand-800">
+            그룹을 {quota.allowed}개 다 만들었어요
+          </Text>
+          <Text className="text-[13px] leading-5 text-brand-800 opacity-90">
+            안 쓰는 그룹을 지우면 새로 만들 수 있어요.
           </Text>
         </View>
       </View>

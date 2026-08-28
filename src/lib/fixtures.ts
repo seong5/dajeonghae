@@ -9,7 +9,7 @@ import {
   subMinutes,
 } from 'date-fns';
 
-import type { GroupSummary, MemberWithProfile } from '@/stores/groupStore';
+import type { GroupQuota, GroupSummary, MemberWithProfile } from '@/stores/groupStore';
 import type { NotificationItem } from '@/stores/notificationStore';
 import type { PlanDetail, PlanOptionWithStats, PlanSummary } from '@/stores/planStore';
 import type { CalendarEvent, DecisionPlan, PlanKind, PlanStatus } from '@/types/database';
@@ -57,6 +57,7 @@ const PLAN = {
 
 export interface Fixtures {
   groups: GroupSummary[];
+  quota: GroupQuota;
   membersByGroup: Record<string, MemberWithProfile[]>;
   plansByGroup: Record<string, PlanSummary[]>;
   detailByPlan: Record<string, PlanDetail>;
@@ -483,7 +484,10 @@ export function buildFixtures(myId: string): Fixtures {
     },
   ];
 
-  return { groups, membersByGroup, plansByGroup, detailByPlan, events, notifications };
+  // 목업에서 내가 방장인 그룹이 둘이라 2 로 둔다.
+  const quota: GroupQuota = { used: 2, allowed: 5 };
+
+  return { groups, quota, membersByGroup, plansByGroup, detailByPlan, events, notifications };
 }
 
 // ============================================================
