@@ -1,4 +1,5 @@
 import { decode } from 'base64-arraybuffer';
+import * as Crypto from 'expo-crypto';
 
 import { supabase } from '@/lib/supabase';
 
@@ -21,9 +22,13 @@ export const GROUP_IMAGE_BUCKET = 'group-images';
  *
  * 공개 버킷에서 파일명이 예측 가능하면 남의 사진을 찾아낼 수 있습니다.
  * 앞의 시각은 정렬·디버깅용이고, 뒤의 난수가 방어선입니다.
+ *
+ * Math.random() 을 쓰지 않습니다 — Hermes 의 것은 암호학적으로 안전하지 않고,
+ * base36 8자면 유효 엔트로피가 41비트뿐이었습니다. randomUUID 는 122비트이고,
+ * expo-crypto 는 이미 PKCE 폴리필(webcrypto.ts)로 들어와 있습니다.
  */
 export function randomFileName(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${Date.now().toString(36)}-${Crypto.randomUUID()}`;
 }
 
 /** base64 한 장을 `<폴더>/<랜덤>.jpg` 로 올리고 공개 URL 을 돌려준다. */
