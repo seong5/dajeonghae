@@ -204,21 +204,25 @@ export default function GroupSettingsScreen() {
   };
 
   const handleLeave = () => {
-    Alert.alert('그룹에서 나갈까요?', '다시 들어오려면 초대코드가 필요해요.', [
-      { text: '취소', style: 'cancel' },
-      {
-        text: '나가기',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await leaveGroup(groupId);
-            router.dismissTo('/');
-          } catch (caught) {
-            Alert.alert('앗', caught instanceof Error ? caught.message : '실패했어요');
-          }
+    Alert.alert(
+      '그룹에서 나갈까요?',
+      '다시 들어오려면 초대코드가 필요해요.\n아직 정해지지 않은 정하기에 눌러 둔 표도 함께 빠져요.',
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '나가기',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await leaveGroup(groupId);
+              router.dismissTo('/');
+            } catch (caught) {
+              Alert.alert('앗', caught instanceof Error ? caught.message : '실패했어요');
+            }
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   // 확인 문구는 시트 안에서 끝난다 (ActionSheetItem.confirm) — 시트에서 시스템 Alert 로
