@@ -184,9 +184,13 @@ export const useGroupStore = create<GroupState>((set, get) => ({
 
     const { data, error } = await supabase.rpc('join_group_by_code', { p_code: normalized });
 
-    // DB 함수가 이미 한국어로 말해 준다 ('존재하지 않는 초대코드예요' 등)
+    // DB 함수가 이미 한국어로 말해 준다 (시도 횟수 초과 등)
     if (error) throw new Error(error.message || '참여하지 못했어요');
-    if (!data) throw new Error('참여하지 못했어요');
+
+    // 없는 코드는 예외가 아니라 null 로 온다. DB 가 raise 를 하면 그 호출이 통째로
+    // 롤백되면서 시도 횟수 카운터까지 되돌아가 브루트포스 제한이 무력해진다
+    // (20260828061341_join_code_limit_no_raise.sql).
+    if (!data) throw new Error('존재하지 않는 초대코드예요');
 
     await get().fetchGroups();
     return data;
