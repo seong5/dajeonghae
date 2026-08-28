@@ -364,6 +364,18 @@ export const useGroupStore = create<GroupState>((set, get) => ({
         ),
       },
     }));
+
+    // 초대코드는 **모든 멤버가 볼 수 있다** (groups SELECT 정책이 행 전체를 연다).
+    // 그래서 코드를 그대로 두면 내보낸 사람이 그 코드로 곧장 다시 들어온다 —
+    // 내보내기가 사실상 무효가 된다. 여기서 자동으로 새로 만든다.
+    //
+    // 실패해도 throw 하지 않는다. 내보내기는 이미 끝났고, 되돌릴 수도 없다.
+    // 방장은 설정 화면에서 직접 다시 만들 수 있다.
+    try {
+      await get().rotateInviteCode(groupId);
+    } catch (caught) {
+      console.warn('내보낸 뒤 초대코드를 새로 만들지 못했어요', caught);
+    }
   },
 
   transferOwnership: async (groupId, toUserId) => {

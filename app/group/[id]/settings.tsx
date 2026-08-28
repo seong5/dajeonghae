@@ -266,7 +266,12 @@ export default function GroupSettingsScreen() {
         },
         confirm: {
           title: `${nickname}님을 내보낼까요?`,
-          description: '다시 들어오려면 초대코드가 필요해요.',
+          // 초대코드는 모든 멤버가 볼 수 있어서, 그대로 두면 내보낸 사람이 곧장
+          // 다시 들어온다. groupStore.kickMember 가 자동으로 새로 만든다 —
+          // 남들이 들고 있던 옛 코드도 함께 무효가 되므로 미리 알린다.
+          description:
+            '옛 코드로 다시 들어오지 못하도록 초대코드도 새로 만들어요.\n' +
+            '아직 정해지지 않은 정하기에서 그분 표도 빠져요.',
           confirmLabel: '내보내기',
         },
       },
