@@ -232,6 +232,11 @@ supabase functions deploy dispatch-notifications
 
 로컬 실행은 `supabase functions serve` (Deno 필요). 시크릿은 `supabase/.env` 에 둡니다 — gitignore 대상입니다.
 
+> **함수마다 `deno.json` 이 하나씩 있습니다.** 의존성 선언을 함수 폴더 안에 두어야
+> CLI 가 배포할 때 임포트 맵을 찾습니다 — 공용 `supabase/functions/deno.json` 만
+> 두면 `Relative import path "@supabase/supabase-js" not prefixed with …` 로 400 이
+> 납니다. 공용 파일은 `_shared/` 와 `lint`·`fmt` 설정용으로 남겨 둡니다.
+
 ### 5. 정기 실행 연결하기
 
 `0005` 마이그레이션이 `pg_cron` 잡 세 개를 등록합니다.
