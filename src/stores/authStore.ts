@@ -5,6 +5,7 @@ import { create } from 'zustand';
 
 import type { Session } from '@supabase/supabase-js';
 
+import { unregisterPushToken } from '@/hooks/usePushRegistration';
 import { env } from '@/lib/env';
 import { AVATAR_BUCKET, removeUploadedImage, uploadPublicImage } from '@/lib/imageUpload';
 import { startSessionAutoRefresh, supabase } from '@/lib/supabase';
@@ -262,6 +263,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signOut: async () => {
+    // 세션이 살아 있을 때만 지울 수 있다 — 「push_tokens: 본인 것만 삭제」 정책.
+    // 이걸 안 지우면 로그아웃한 기기로 이 계정의 알림이 계속 간다.
+    // 실패해도 로그아웃은 계속한다. 사진 한 장 때문에 탈퇴를 막지 않는 것과 같은 태도다.
+    await unregisterPushToken().catch((caught) => {
+      console.warn('로그아웃 전 푸시 토큰을 지우지 못했어요', caught);
+    });
+
     await supabase.auth.signOut();
     set({ session: null, profile: null, status: 'signedOut' });
   },
