@@ -29,6 +29,59 @@ export function formatDateTime(value: string | Date): string {
   return `${formatDay(value)} ${formatTime(value)}`;
 }
 
+/** 8월 23일 — 요일 없이. 요일을 아랫줄에 따로 세우는 홈의 약속 카드가 쓴다. */
+export function formatMonthDay(value: string | Date): string {
+  return format(toDate(value), 'M월 d일', { locale: ko });
+}
+
+/** 일요일 — 온전한 요일 이름. 한 글자짜리는 formatWeekday. */
+export function formatWeekdayLong(value: string | Date): string {
+  return format(toDate(value), 'EEEE', { locale: ko });
+}
+
+// ── 확정 카드 전용 ───────────────────────────────────────────
+
+/** 8/22 — 확정 카드 머리의 날짜. 숫자만이라 다른 서체를 씌울 수 있다. */
+export function formatTicketDate(value: string | Date): string {
+  return format(toDate(value), 'M/d');
+}
+
+/** 토 — 요일 한 글자. */
+export function formatWeekday(value: string | Date): string {
+  return format(toDate(value), 'EEEEE', { locale: ko });
+}
+
+/** 8월 — 확정 상세의 날짜 칸 첫 줄. */
+export function formatMonthLabel(value: string | Date): string {
+  return format(toDate(value), 'M월', { locale: ko });
+}
+
+/** 19 — 날짜 칸의 큰 숫자. */
+export function formatDayNumber(value: string | Date): string {
+  return format(toDate(value), 'd');
+}
+
+/** 8/18 (화) — 곁다리로 적는 날짜. formatDay 는 "8월 18일 (화)" 라 이 자리엔 길다. */
+export function formatShortDay(value: string | Date): string {
+  return format(toDate(value), 'M/d (EEEEE)', { locale: ko });
+}
+
+/**
+ * 오늘 / 내일 / 이틀 뒤 / 5일 뒤 / 3일 지남 — 확정 카드 오른쪽의 작은 꼬리표.
+ *
+ * formatDDay 의 'D-5' 와 같은 값을 세는 말로 바꾼 것이다. 확정된 약속 카드는
+ * 카운트다운이라기보다 "언제쯤인지" 를 알려 주는 자리라 사람 말로 적는다.
+ */
+export function formatRelativeDay(value: string | Date): string {
+  const days = differenceInCalendarDays(toDate(value), new Date());
+
+  if (days === 0) return '오늘';
+  if (days === 1) return '내일';
+  if (days === 2) return '이틀 뒤';
+  if (days > 2) return `${days}일 뒤`;
+  return `${-days}일 지남`;
+}
+
 /** 8월 11일 (월) 오후 7:30 ~ 9:30 — 같은 날이면 끝 시각만 짧게 */
 export function formatRange(start: string | Date, end: string | Date): string {
   const startDate = toDate(start);
@@ -38,6 +91,22 @@ export function formatRange(start: string | Date, end: string | Date): string {
     return `${formatDay(startDate)} ${formatTime(startDate)} ~ ${formatTime(endDate)}`;
   }
   return `${formatDateTime(startDate)} ~ ${formatDateTime(endDate)}`;
+}
+
+/**
+ * 일정 하나를 언제로 말할지.
+ *
+ * 확정(source='decision')으로 생긴 일정의 종료 시각은 아무도 정한 적이 없다 —
+ * confirm_plan_option 이 meet_at + duration_minutes(늘 120분)로 만든 추정치다.
+ * 추정치를 "오후 7시~9시" 라고 단정하지 않고 시작만 말한다.
+ * 직접 등록한 일정은 사용자가 종료를 골랐으므로 범위 그대로 보여 준다.
+ */
+export function formatEventWhen(
+  startsAt: string | Date,
+  endsAt: string | Date,
+  source: string,
+): string {
+  return source === 'decision' ? formatDateTime(startsAt) : formatRange(startsAt, endsAt);
 }
 
 /** 오늘 / 내일 / 8월 11일 (월) */
@@ -105,6 +174,28 @@ export function formatRelativePast(value: string | Date): string {
   if (days < 7) return `${days}일 전`;
   if (days < 14) return '지난주';
   return formatDay(date);
+}
+
+/**
+ * 홈 인사의 앞부분. 뒤에 ", 다정해요" 가 붙어 한 문장이 된다.
+ *
+ * 태그라인("언제, 어디서 만날지, 다정해요")의 골격은 그대로 두고 앞부분만
+ * 시간대로 바꾼다. 로그인 화면에는 원문이 남아 있어 브랜드 문장은 지켜진다.
+ *
+ * 경계는 "이상 ~ 미만" 이다 — 11:00 은 점심, 17:00 은 저녁.
+ * 기기 로컬 시각을 쓰고 서버는 개입하지 않는다.
+ *
+ * now 를 인자로 받는 이유: 이 저장소엔 테스트 러너가 없어서, 고정 시각을 넣어
+ * 네 구간을 눈으로 훑는 것이 유일한 검증 수단이다.
+ */
+export function greetingLead(now: Date = new Date()): string {
+  const hour = now.getHours();
+
+  if (hour >= 5 && hour < 11) return '오늘 뭐 할지';
+  if (hour >= 11 && hour < 17) return '점심 뭐 먹을지';
+  if (hour >= 17 && hour < 22) return '저녁 어디서 볼지';
+  // 22시 ~ 새벽 5시. 오늘을 정하기엔 늦었으니 내일을 묻는다.
+  return '내일 뭐 할지';
 }
 
 /** 마감이 30분 이내로 남았는지 — 화면에서 빨갛게 강조할 때 쓴다. */

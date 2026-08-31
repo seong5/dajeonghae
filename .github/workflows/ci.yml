@@ -1,0 +1,78 @@
+name: CI
+
+# main 승격은 아직 자동화하지 않습니다 — 이 저장소의 자동 검증 수단이 typecheck 하나뿐이라
+# (테스트 러너·린터 없음, CLAUDE.md 「검증」) 그것만으로 올리면 main 이 develop 과 항상
+# 같아져 「출시된 것」이라는 의미를 잃습니다. 승격을 자동화하기로 하면 이 파일 맨 아래
+# 주석의 promote job 을 살리세요.
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20 # 로컬(v20.20.1)과 맞춥니다
+          cache: npm
+
+      # .npmrc 의 legacy-peer-deps=true 가 커밋돼 있어야 설치가 됩니다 —
+      # expo-router 가 끌어오는 react-dom 과 Expo 가 고정한 react 의 peer 충돌 때문입니다.
+      - run: npm ci
+
+      # expo-env.d.ts 는 gitignore 대상이라 체크아웃에 없는데, 없으면 typecheck 가 깨집니다.
+      #
+      #   app/_layout.tsx(1,8): error TS2882: Cannot find module or type declarations
+      #                         for side-effect import of '../global.css'.
+      #
+      # app/_layout.tsx 의 `import '../global.css'`(NativeWind) 를 받아 주는
+      # `declare module '*.css'` 가 expo/types/global.d.ts 에 있고, 거기로 가는 유일한 길이
+      # 이 파일의 한 줄이기 때문입니다. 내용이 실제로 이 한 줄이 전부입니다.
+      #
+      # 반면 .expo/types/router.d.ts(타입드 라우트)는 없어도 됩니다 — 타입이 string 으로
+      # 느슨해질 뿐이라 CI 가 로컬보다 관대해집니다. 라우트 오타는 로컬 typecheck 가 잡습니다.
+      # (클린 클론에서 실제로 확인했습니다: 이 파일만 만들어 주면 통과)
+      - name: expo-env.d.ts 생성 (gitignore 대상이라 체크아웃에 없음)
+        run: echo '/// <reference types="expo/types" />' > expo-env.d.ts
+
+      # .env 는 필요 없습니다. src/lib/env.ts 가 throw 하지 않고, tsc 는 EXPO_PUBLIC_* 값을
+      # 읽지 않습니다(Metro 가 빌드 시점에 치환하는 값이라 타입 검사와 무관).
+      - run: npm run typecheck
+
+      # 사람이 PR 체크리스트를 놓쳐도 여기서 막습니다.
+      # AGENTS.md 가 "민감정보는 .env, 커밋 금지" 를 규칙으로 두고 있습니다.
+      - name: .env 가 추적되고 있지 않은지
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "::error::.env 가 커밋돼 있습니다"
+            exit 1
+          fi
+
+# ── develop → main 자동 승격 (아직 쓰지 않습니다) ──────────────────────────────
+#
+# 켜기로 하면 아래를 위 jobs: 아래에 붙입니다. 방식은 직접 push(fast-forward)로 정했습니다.
+#
+#   promote:
+#     needs: typecheck
+#     if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
+#     runs-on: ubuntu-latest
+#     steps:
+#       - uses: actions/checkout@v4
+#         with: { fetch-depth: 0 }
+#       - run: git push origin HEAD:main
+#
+# ⚠️ main 에 branch protection 이 걸려 있으면 기본 GITHUB_TOKEN 의 push 가 막힙니다.
+#    PAT 를 시크릿으로 넣거나 protection 에 예외를 둬야 합니다.
+#
+# 승격을 수동으로 두더라도, GitHub 콘솔에서 main 에 branch protection 을 걸고 위
+# typecheck 를 required status check 로 지정하면 통과한 커밋만 올라갑니다.

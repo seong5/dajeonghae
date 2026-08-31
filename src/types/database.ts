@@ -5,15 +5,21 @@
 // 9개 테이블의 컬럼명·개수·nullable 이 전부 일치함을 확인했습니다.
 // 마이그레이션을 고치면 여기도 같이 고쳐 주세요.
 //
+// 2026-08-18 회원 탈퇴(20260818071220_delete_account.sql)로 네 컬럼이 nullable 이
+// 됐습니다 — groups.created_by · decision_plans.created_by · options.created_by ·
+// events.owner_id. 사람이 탈퇴해도 모임의 기록은 남기려고 on delete set null 로
+// 바꾼 것입니다. Row 만 `| null` 이고 Insert/Update 는 필수로 두었습니다.
+// 앱이 일부러 주인 없는 행을 만들 일은 없기 때문입니다.
+//
 // 다시 생성하려면:
 //   supabase gen types typescript --linked > src/types/database.ts
 //
 // 단, 생성 결과를 그대로 쓰지 말고 아래 두 가지는 되살려야 합니다.
 // 일부러 다르게 둔 부분입니다.
 //
-//  (1) option_vote_counts 의 컬럼을 non-null 로 둡니다.
+//  (1) option_vote_counts · plan_vote_progress 의 컬럼을 non-null 로 둡니다.
 //      Postgres 는 뷰 컬럼의 non-null 을 증명하지 못해 전부 nullable 로 보고하지만,
-//      실제 뷰는 count(*) / coalesce(sum(...), 0) / NOT NULL 컬럼만 내보내므로
+//      실제 뷰는 count(*) / coalesce(sum(...), 0) / exists / NOT NULL 컬럼만 내보내므로
 //      런타임에 null 이 될 수 없습니다.
 //
 //  (2) 서버 전용 함수(resolve_plan, confirm_plan_option, resolve_due_plans,
@@ -61,8 +67,11 @@ export type Database = {
           name: string;
           description: string | null;
           invite_code: string;
+          /** 모임 대표 이미지. 공개 버킷 group-images 의 URL (없으면 이니셜로 그린다) */
+          image_url: string | null;
           plan: GroupPlan;
-          created_by: string;
+          /** 만든 사람이 탈퇴하면 null (= 「알 수 없음」). Insert 에서는 여전히 필수. */
+          created_by: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -71,6 +80,7 @@ export type Database = {
           name: string;
           description?: string | null;
           invite_code?: string;
+          image_url?: string | null;
           plan?: GroupPlan;
           created_by: string;
           created_at?: string;
@@ -81,6 +91,7 @@ export type Database = {
           name?: string;
           description?: string | null;
           invite_code?: string;
+          image_url?: string | null;
           plan?: GroupPlan;
           created_by?: string;
           created_at?: string;
@@ -147,7 +158,16 @@ export type Database = {
           duration_minutes: number;
           confirmed_option_id: string | null;
           resolved_at: string | null;
-          created_by: string;
+          /** 만든 사람이 탈퇴하면 null. */
+          created_by: string | null;
+          /**
+           * 취소한 사람 · 시각 · 취소 직전 상태. status='cancelled' 일 때만 채워진다.
+           * 앱이 쓰는 값이 아니라 트리거가 찍는 값이다
+           * (20260823084707_plan_cancel_meta.sql) — 그래서 Insert/Update 에는 없다.
+           */
+          cancelled_by: string | null;
+          cancelled_at: string | null;
+          cancelled_from: 'open' | 'tie' | null;
           created_at: string;
           updated_at: string;
         };
@@ -205,6 +225,13 @@ export type Database = {
             referencedRelation: 'options';
             referencedColumns: ['id'];
           },
+          {
+            foreignKeyName: 'decision_plans_cancelled_by_fkey';
+            columns: ['cancelled_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
         ];
       };
 
@@ -225,8 +252,17 @@ export type Database = {
           lng: number | null;
           starts_at: string | null;
           ends_at: string | null;
-          created_by: string;
+          /** 올린 사람이 탈퇴하면 null. */
+          created_by: string | null;
           created_at: string;
+          /**
+           * 정하기가 끝난 시점의 집계. 진행 중이면 null.
+           * 투표자가 탈퇴하면 votes 가 cascade 로 사라져 뒤늦게 숫자가 줄어들기 때문에
+           * 확정·무승부 시점에 박제한다. 읽을 때는 `option_vote_counts` 가 알아서
+           * 골라 주므로, 화면에서 이 컬럼을 직접 볼 일은 없다.
+           */
+          final_likes: number | null;
+          final_dislikes: number | null;
         };
         Insert: {
           id?: string;
@@ -334,7 +370,8 @@ export type Database = {
         Row: {
           id: string;
           group_id: string | null;
-          owner_id: string;
+          /** 주인이 탈퇴하면 null. 개인 일정은 탈퇴 시 지워지므로 그룹 일정에서만 생긴다. */
+          owner_id: string | null;
           title: string;
           memo: string | null;
           location_name: string | null;
@@ -523,6 +560,28 @@ export type Database = {
           },
         ];
       };
+
+      // 정하기별 진행 상황. decision_plans 를 그대로 훑으므로 플랜마다 행이 반드시 하나 있고,
+      // 네 컬럼 모두 count(*) / exists 라 null 이 될 수 없다.
+      plan_vote_progress: {
+        Row: {
+          plan_id: string;
+          option_count: number;
+          voter_count: number;
+          /** 그룹 인원. 참여율의 분모를 앱에서 만들지 않으려고 뷰가 같이 내보낸다. */
+          member_count: number;
+          i_voted: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'decision_plans_pkey';
+            columns: ['plan_id'];
+            isOneToOne: true;
+            referencedRelation: 'decision_plans';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
 
     Functions: {
@@ -533,6 +592,11 @@ export type Database = {
       join_group_by_code: {
         Args: { p_code: string };
         Returns: Database['public']['Tables']['groups']['Row'];
+      };
+      /** returns table 이라 한 줄짜리 배열로 온다. */
+      my_group_quota: {
+        Args: Record<string, never>;
+        Returns: { used: number; allowed: number }[];
       };
       rotate_invite_code: {
         Args: { p_group_id: string };
@@ -560,6 +624,10 @@ export type Database = {
       };
       transfer_group_ownership: {
         Args: { p_group_id: string; p_to_user_id: string };
+        Returns: undefined;
+      };
+      delete_account: {
+        Args: Record<string, never>;
         Returns: undefined;
       };
     };
@@ -600,3 +668,4 @@ export type PlanOption = Tables<'options'>;
 export type Vote = Tables<'votes'>;
 export type CalendarEvent = Tables<'events'>;
 export type OptionVoteCounts = PublicSchema['Views']['option_vote_counts']['Row'];
+export type PlanVoteProgress = PublicSchema['Views']['plan_vote_progress']['Row'];

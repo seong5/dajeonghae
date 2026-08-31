@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -113,6 +114,21 @@ export function Sheet({ visible, onClose, children }: SheetProps) {
 export interface ActionSheetItem {
   label: string;
   onPress: () => void;
+  /**
+   * 라벨 왼쪽 아이콘. 설명 줄이 붙어 행이 두 줄이 되면 왼쪽이 비어 항목들이 한 덩어리로
+   * 뭉쳐 보이는데, 아이콘이 각 행의 시작점을 만들어 준다.
+   *
+   * 한 시트 안에서는 전부 넣거나 전부 빼는 편이 낫다 — 일부만 있으면 들쭉날쭉해진다.
+   */
+  icon?: keyof typeof Ionicons.glyphMap;
+  /**
+   * 라벨 아래 한 줄. **결과**를 적는다 — 무엇이 남고 무엇이 사라지는지.
+   *
+   * 라벨만으로는 서로 닮은 두 동작이 구별되지 않는다. "정하기 취소" 와
+   * "정하기 삭제" 가 그랬다 — 하나는 표를 남기고 하나는 캘린더 일정까지
+   * 지우는데, 누르기 전에는 알 길이 없었다.
+   */
+  description?: string;
   /** 되돌릴 수 없는 동작 — 빨간 글자 */
   destructive?: boolean;
   /**
@@ -228,17 +244,35 @@ export function ActionSheet({ visible, onClose, title, items }: ActionSheetProps
             key={item.label}
             onPress={() => handleSelect(item)}
             accessibilityRole="button"
-            className={`h-14 justify-center active:opacity-60 ${
+            accessibilityHint={item.description}
+            // 설명이 붙으면 두 줄이 되므로 높이를 고정하지 않는다.
+            // 그래도 44 아래로는 안 내려간다 (min-h-14 = 56).
+            className={`min-h-14 flex-row items-center gap-3 py-2.5 active:opacity-60 ${
               index === items.length - 1 ? '' : 'border-b border-surface-border'
             }`}
           >
-            <Text
-              className={`text-base font-semibold ${
-                item.destructive ? 'text-brand-600' : 'text-ink'
-              }`}
-            >
-              {item.label}
-            </Text>
+            {item.icon ? (
+              // className 이 안 먹는 자리라 hex 를 직접 준다 (ActivityIndicator 와 같은 취급).
+              // 각각 라벨의 text-brand-600 · PlanHeader plain 톤 아이콘과 같은 값이다.
+              <Ionicons
+                name={item.icon}
+                size={20}
+                color={item.destructive ? '#CB3F1F' : '#6B7280'}
+              />
+            ) : null}
+
+            <View className="flex-1">
+              <Text
+                className={`text-base font-semibold ${
+                  item.destructive ? 'text-brand-600' : 'text-ink'
+                }`}
+              >
+                {item.label}
+              </Text>
+              {item.description ? (
+                <Text className="mt-0.5 text-xs leading-4 text-ink-muted">{item.description}</Text>
+              ) : null}
+            </View>
           </Pressable>
         ))}
 

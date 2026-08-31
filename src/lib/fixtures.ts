@@ -9,9 +9,9 @@ import {
   subMinutes,
 } from 'date-fns';
 
-import type { GroupSummary, MemberWithProfile } from '@/stores/groupStore';
+import type { GroupQuota, GroupSummary, MemberWithProfile } from '@/stores/groupStore';
 import type { NotificationItem } from '@/stores/notificationStore';
-import type { PlanDetail, PlanOptionWithStats } from '@/stores/planStore';
+import type { PlanDetail, PlanOptionWithStats, PlanSummary } from '@/stores/planStore';
 import type { CalendarEvent, DecisionPlan, PlanKind, PlanStatus } from '@/types/database';
 
 // ============================================================
@@ -57,8 +57,9 @@ const PLAN = {
 
 export interface Fixtures {
   groups: GroupSummary[];
+  quota: GroupQuota;
   membersByGroup: Record<string, MemberWithProfile[]>;
-  plansByGroup: Record<string, DecisionPlan[]>;
+  plansByGroup: Record<string, PlanSummary[]>;
   detailByPlan: Record<string, PlanDetail>;
   events: CalendarEvent[];
   notifications: NotificationItem[];
@@ -92,31 +93,7 @@ export function buildFixtures(myId: string): Fixtures {
     profile,
   });
 
-  // ── 그룹 ──────────────────────────────────────────────────
-  const group = (
-    groupId: string,
-    name: string,
-    description: string | null,
-    inviteCode: string,
-    role: GroupSummary['role'],
-  ): GroupSummary => ({
-    id: groupId,
-    name,
-    description,
-    invite_code: inviteCode,
-    plan: 'free',
-    created_by: role === 'owner' ? myId : USER.jimin,
-    created_at: iso(subDays(now, 30)),
-    updated_at: iso(subDays(now, 2)),
-    role,
-  });
-
-  const groups: GroupSummary[] = [
-    group(GROUP.friday, '금요일 모임', '퇴근하고 뭐라도 하자', 'K7M2QP', 'owner'),
-    group(GROUP.couple, '커플', null, 'H4NDU2', 'member'),
-    group(GROUP.club, '동아리 뒤풀이', '한 달에 한 번은 봅시다', 'RQ83VT', 'owner'),
-  ];
-
+  // ── 멤버 ──────────────────────────────────────────────────
   const membersByGroup: Record<string, MemberWithProfile[]> = {
     // 15a(방장) 확인용 — 넘길 대상과 내보낼 대상이 모두 있어야 화면이 산다.
     [GROUP.friday]: [
@@ -129,6 +106,35 @@ export function buildFixtures(myId: string): Fixtures {
     [GROUP.couple]: [member(jimin, 'owner', 60), member(me, 'member', 60)],
     [GROUP.club]: [member(me, 'owner', 90), member(haneul, 'member', 88)],
   };
+
+  // ── 그룹 ──────────────────────────────────────────────────
+  const group = (
+    groupId: string,
+    name: string,
+    description: string | null,
+    inviteCode: string,
+    role: GroupSummary['role'],
+  ): GroupSummary => ({
+    id: groupId,
+    name,
+    description,
+    invite_code: inviteCode,
+    // 목업에서는 늘 이니셜 모습이다 — 사진이 붙은 모습은 실제 업로드로만 확인한다.
+    image_url: null,
+    plan: 'free',
+    created_by: role === 'owner' ? myId : USER.jimin,
+    created_at: iso(subDays(now, 30)),
+    updated_at: iso(subDays(now, 2)),
+    role,
+    // 인원은 멤버 목록에서 센다 — 두 곳에 숫자를 적어 두면 언젠가 어긋난다.
+    memberCount: membersByGroup[groupId]?.length ?? null,
+  });
+
+  const groups: GroupSummary[] = [
+    group(GROUP.friday, '금요일 모임', '퇴근하고 뭐라도 하자', 'K7M2QP', 'owner'),
+    group(GROUP.couple, '커플', null, 'H4NDU2', 'member'),
+    group(GROUP.club, '동아리 뒤풀이', '한 달에 한 번은 봅시다', 'RQ83VT', 'owner'),
+  ];
 
   // ── 정하기(플랜) ──────────────────────────────────────────
   const plan = (
@@ -151,6 +157,9 @@ export function buildFixtures(myId: string): Fixtures {
     confirmed_option_id: null,
     resolved_at: null,
     created_by: myId,
+    cancelled_by: null,
+    cancelled_at: null,
+    cancelled_from: null,
     created_at: iso(subDays(now, 1)),
     updated_at: iso(subDays(now, 1)),
     ...extra,
@@ -185,8 +194,14 @@ export function buildFixtures(myId: string): Fixtures {
     plan(PLAN.noWinner, GROUP.club, '7월 번개', 'no_winner', subDays(now, 7), {
       resolved_at: iso(subDays(now, 7)),
     }),
-    // ⑦ cancelled — 리스트 전체 흐리게
-    plan(PLAN.cancelled, GROUP.friday, '지난주 회식', 'cancelled', subDays(now, 3)),
+    // ⑦ cancelled — 리스트 전체 흐리게. 남이 취소한 경우라 머리에
+    //    "준서님이 …에 취소했어요" 가 뜬다. closes_at 이 이미 지났으므로
+    //    「다시 열기」의 마감 다시 정하기 갈래도 이 하나로 확인된다.
+    plan(PLAN.cancelled, GROUP.friday, '지난주 회식', 'cancelled', subDays(now, 3), {
+      cancelled_by: USER.junseo,
+      cancelled_at: iso(subDays(now, 3)),
+      cancelled_from: 'open',
+    }),
     // ⑧ resolved (장소 + 만날 시각). 4명짜리 그룹이라 결과 공유 문구가
     //    와이어프레임 16 의 "4명이 정했어요" 와 같은 조건이 된다.
     plan(PLAN.resolvedPlace, GROUP.friday, '지난달 모임 장소', 'resolved', subDays(now, 5), {
@@ -197,10 +212,6 @@ export function buildFixtures(myId: string): Fixtures {
     }),
   ];
 
-  const plansByGroup: Record<string, DecisionPlan[]> = {};
-  for (const item of plans) {
-    (plansByGroup[item.group_id] ??= []).push(item);
-  }
 
   // ── 후보 ──────────────────────────────────────────────────
   const option = (
@@ -209,7 +220,14 @@ export function buildFixtures(myId: string): Fixtures {
     title: string,
     stats: { likes: number; dislikes: number; myVote: PlanOptionWithStats['myVote'] },
     creator: typeof me,
-    place?: { place_name: string; road_address: string; category_name: string },
+    place?: {
+      place_name: string;
+      road_address: string;
+      category_name: string;
+      /** 확정 카드의 "지도로 보기"·"전화" 를 목업만으로 확인하려면 이 둘이 있어야 한다. */
+      place_url?: string;
+      phone?: string;
+    },
   ): PlanOptionWithStats => ({
     id: optionId,
     plan_id: planId,
@@ -220,14 +238,18 @@ export function buildFixtures(myId: string): Fixtures {
     address: null,
     road_address: place?.road_address ?? null,
     category_name: place?.category_name ?? null,
-    place_url: null,
-    phone: null,
+    place_url: place?.place_url ?? null,
+    phone: place?.phone ?? null,
     lat: null,
     lng: null,
     starts_at: null,
     ends_at: null,
     created_by: creator.id,
     created_at: iso(subDays(now, 1)),
+    // 목업은 화면 확인용이라 박제 여부를 흉내 낼 필요가 없다. 아래 likes/dislikes 를
+    // 그대로 쓰므로 null(=진행 중) 로 둔다. 실제로는 option_vote_counts 가 골라 준다.
+    final_likes: null,
+    final_dislikes: null,
     likes: stats.likes,
     dislikes: stats.dislikes,
     score: stats.likes - stats.dislikes,
@@ -283,6 +305,8 @@ export function buildFixtures(myId: string): Fixtures {
           place_name: '망원 파스타',
           road_address: '마포구 월드컵로 13길 3',
           category_name: '음식점 > 양식 > 이탈리안',
+          place_url: 'https://place.map.kakao.com/1',
+          phone: '02-333-1234',
         }),
         option(id('406'), PLAN.resolved, '연남 브런치', { likes: 0, dislikes: 1, myVote: null }, me),
       ],
@@ -294,6 +318,8 @@ export function buildFixtures(myId: string): Fixtures {
           place_name: '연남 서서갈비',
           road_address: '마포구 연남로 32',
           category_name: '음식점 > 한식 > 육류,고기',
+          // 전화번호는 일부러 비워 둔다 — 버튼이 하나만 뜨는 경우도 눈으로 봐야 한다.
+          place_url: 'https://place.map.kakao.com/2',
         }),
         option(id('452'), PLAN.resolvedPlace, '합정 곱창', { likes: 1, dislikes: 1, myVote: null }, junseo),
       ],
@@ -312,6 +338,9 @@ export function buildFixtures(myId: string): Fixtures {
   // 겹침 배너를 보려면 같은 날 겹치는 일정이 둘 있어야 한다(모레 14–16 / 15–17).
   const at = (days: number, hour: number) => setHours(startOfDay(addDays(now, days)), hour);
 
+  // planId 는 인자로 받는다. source 에서 파생하면 그룹과 짝이 안 맞는 것을 못 잡는데,
+  // 홈·캘린더가 이 값으로 /group/{group_id}/plan/{plan_id} 를 만들기 때문에
+  // 어긋나면 남의 그룹 안에서 남의 플랜을 여는 화면이 나온다.
   const event = (
     eventId: string,
     title: string,
@@ -320,6 +349,7 @@ export function buildFixtures(myId: string): Fixtures {
     source: CalendarEvent['source'],
     groupId: string | null,
     locationName: string | null = null,
+    planId: string | null = null,
   ): CalendarEvent => ({
     id: eventId,
     group_id: groupId,
@@ -334,15 +364,56 @@ export function buildFixtures(myId: string): Fixtures {
     ends_at: iso(addHours(startsAt, hours)),
     all_day: false,
     source,
-    plan_id: source === 'decision' ? PLAN.resolved : null,
+    plan_id: planId,
     created_at: iso(subDays(now, 2)),
     updated_at: iso(subDays(now, 2)),
   });
 
+  // detailByPlan 이 만들어진 뒤에 묶는다 — 확정된 후보를 거기서 찾아 붙여야 하고,
+  // 그래야 실제 fetchPlans 가 조인해 오는 모양(PlanSummary.confirmed)과 같아진다.
+  const plansByGroup: Record<string, PlanSummary[]> = {};
+  for (const item of plans) {
+    const winner = item.confirmed_option_id
+      ? detailByPlan[item.id]?.options.find((option) => option.id === item.confirmed_option_id)
+      : undefined;
+
+    // 실제 fetchPlans 와 같은 규칙 — 아직 안 끝난 정하기에만 진행 상황이 붙는다.
+    const options = detailByPlan[item.id]?.options ?? [];
+    const openish = item.status === 'open' || item.status === 'tie';
+
+    (plansByGroup[item.group_id] ??= []).push({
+      ...item,
+      confirmed: winner
+        ? {
+            title: winner.title,
+            place_name: winner.place_name,
+            road_address: winner.road_address,
+            address: winner.address,
+            starts_at: winner.starts_at,
+          }
+        : null,
+      progress: openish
+        ? {
+            option_count: options.length,
+            // 목업에는 누가 눌렀는지가 없다. 좋아요 최대치를 참여자 수로 본다 —
+            // 막대가 그럴듯한 비율로 차는지 보는 게 목적이라 이걸로 충분하다.
+            voter_count: Math.min(
+              options.reduce((most, option) => Math.max(most, option.likes), 0),
+              membersByGroup[item.group_id]?.length ?? 0,
+            ),
+            member_count: membersByGroup[item.group_id]?.length ?? 0,
+            i_voted: options.some((option) => option.myVote !== null),
+          }
+        : null,
+    });
+  }
+
   // 캘린더 화면의 겹침 감지가 "시작 시각순" 을 전제로 하므로 정렬해서 넣는다.
   const events: CalendarEvent[] = [
-    event(id('501'), '연남 서서갈비', at(1, 19), 2, 'decision', GROUP.friday, '마포구 연남로 32'),
-    event(id('502'), '동아리 뒤풀이 답사', at(2, 14), 2, 'decision', GROUP.club, '신촌'),
+    // 확정 일정은 group_id 와 plan_id 가 같은 그룹이어야 한다 — 홈·캘린더가 둘을 합쳐
+    // 경로를 만든다. 501 은 금요일 모임의 resolvedPlace, 502 는 커플의 resolved 짝이다.
+    event(id('501'), '연남 서서갈비', at(1, 19), 2, 'decision', GROUP.friday, '마포구 연남로 32', PLAN.resolvedPlace),
+    event(id('502'), '점심 약속', at(2, 14), 2, 'decision', GROUP.couple, '합정', PLAN.resolved),
     event(id('503'), '치과', at(2, 15), 2, 'manual', null),
     event(id('504'), '본가 방문', at(9, 11), 2, 'manual', null),
   ];
@@ -413,7 +484,10 @@ export function buildFixtures(myId: string): Fixtures {
     },
   ];
 
-  return { groups, membersByGroup, plansByGroup, detailByPlan, events, notifications };
+  // 목업에서 내가 방장인 그룹이 둘이라 2 로 둔다.
+  const quota: GroupQuota = { used: 2, allowed: 5 };
+
+  return { groups, quota, membersByGroup, plansByGroup, detailByPlan, events, notifications };
 }
 
 // ============================================================

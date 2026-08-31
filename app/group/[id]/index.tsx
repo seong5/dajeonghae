@@ -1,27 +1,26 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useMemo } from 'react';
+import { ScrollView, Text, View } from 'react-native';
 
-import { Avatar, Button, Card, EmptyState, PlanStatusBadge, Screen } from '@/components/ui';
-import { formatDateTime, formatTimeLeft, isClosingSoon } from '@/lib/format';
+import { Button, useBottomBarOffset } from '@/components/ui';
+import { NoPlans } from '@/components/NoPlans';
+import { ConfirmedCard, GroupHeader, PlanRow, splitPlans } from '@/features/group';
 import { useGroupStore } from '@/stores/groupStore';
 import { usePlanStore } from '@/stores/planStore';
-import type { DecisionPlan } from '@/types/database';
 
 export default function GroupHomeScreen() {
   const router = useRouter();
+  const bottom = useBottomBarOffset();
   const { id: groupId } = useLocalSearchParams<{ id: string }>();
 
   const group = useGroupStore((state) => state.getGroup(groupId));
   const members = useGroupStore((state) => state.membersByGroup[groupId]);
   const fetchMembers = useGroupStore((state) => state.fetchMembers);
-  const rotateInviteCode = useGroupStore((state) => state.rotateInviteCode);
 
   const plans = usePlanStore((state) => state.plansByGroup[groupId]);
   const fetchPlans = usePlanStore((state) => state.fetchPlans);
-
-  const [rotating, setRotating] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -30,197 +29,103 @@ export default function GroupHomeScreen() {
     }, [groupId, fetchPlans, fetchMembers]),
   );
 
-  const { open, closed } = useMemo(() => splitPlans(plans ?? []), [plans]);
+  const { open, resolved, closed } = useMemo(() => splitPlans(plans ?? []), [plans]);
 
-  const handleShare = async () => {
-    if (!group) return;
-    await Share.share({
-      message:
-        `${group.name} 에 초대할게요!\n` +
-        `초대코드: ${group.invite_code}\n` +
-        `dajeonghae://join?code=${group.invite_code}`,
-    });
-  };
+  const openSettings = () =>
+    router.push({ pathname: '/group/[id]/settings', params: { id: groupId } });
 
-  const handleRotate = () => {
-    Alert.alert('초대코드를 새로 만들까요?', '지금 코드는 더 이상 쓸 수 없게 돼요.', [
-      { text: '취소', style: 'cancel' },
-      {
-        text: '새로 만들기',
-        onPress: async () => {
-          setRotating(true);
-          try {
-            await rotateInviteCode(groupId);
-          } catch (caught) {
-            Alert.alert('앗', caught instanceof Error ? caught.message : '실패했어요');
-          } finally {
-            setRotating(false);
-          }
-        },
-      },
-    ]);
-  };
+  const openPlan = (planId: string) =>
+    router.push({ pathname: '/group/[id]/plan/[planId]', params: { id: groupId, planId } });
 
   return (
-    // 하단 플로팅 버튼이 홈 인디케이터를 침범하지 않게 bottom 을 넣는다.
-    <Screen edges={['left', 'right', 'bottom']}>
-      <Stack.Screen
-        options={{
-          title: group?.name ?? '',
-          // 그룹 나가기·삭제·멤버 관리는 전부 설정 화면으로 옮겼다.
-          headerRight: () => (
-            <Pressable
-              onPress={() =>
-                router.push({ pathname: '/group/[id]/settings', params: { id: groupId } })
-              }
-              hitSlop={12}
-              accessibilityLabel="그룹 설정"
-            >
-              <Ionicons name="settings-outline" size={21} color="#6B7280" />
-            </Pressable>
-          ),
-        }}
+    <View className="flex-1 bg-surface">
+      {/* 머리가 코랄이라 상태바 글자는 흰색이어야 한다. 이 화면을 벗어나면 되돌아간다. */}
+      <StatusBar style="light" />
+
+      <GroupHeader
+        name={group?.name ?? ''}
+        imageUrl={group?.image_url}
+        members={members}
+        // 딥링크로 바로 들어오면 돌아갈 곳이 없다. 그때는 목록으로 보낸다.
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        onSettings={openSettings}
+        onInvite={openSettings}
       />
 
-      <ScrollView contentContainerClassName="gap-4 pb-28 pt-2" showsVerticalScrollIndicator={false}>
-        {group ? (
-          <Card>
+      {/* 본문 시트. 머리 위로 14 겹쳐 올라가면서 둥근 모서리 사이로 코랄이 비친다. */}
+      <View className="-mt-3.5 flex-1 overflow-hidden rounded-t-3xl bg-surface-sunken">
+        <ScrollView
+          contentContainerClassName="gap-6 px-5 pb-6 pt-6"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* 확정된 건 끝난 게 아니라 앞으로 다가올 약속이다. 가장 먼저 궁금한 것. */}
+          {resolved.length > 0 ? (
             <View className="gap-3">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-sm font-semibold text-ink-muted">초대코드</Text>
-                {group.role === 'owner' ? (
-                  <Pressable onPress={handleRotate} disabled={rotating} hitSlop={8}>
-                    <Text className="text-xs font-semibold text-brand-600">
-                      {rotating ? '만드는 중…' : '새로 만들기'}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-
-              <Text className="text-3xl font-bold tracking-[6px] text-ink">
-                {group.invite_code}
-              </Text>
-
-              <Button
-                label="초대 링크 공유하기"
-                variant="secondary"
-                onPress={() => void handleShare()}
-                icon={<Ionicons name="share-outline" size={16} color="#B9351A" />}
-              />
-            </View>
-          </Card>
-        ) : null}
-
-        {members && members.length > 0 ? (
-          <View className="gap-2">
-            <Text className="text-sm font-bold text-ink-muted">멤버 {members.length}명</Text>
-            <View className="flex-row flex-wrap gap-3">
-              {members.map((member) => (
-                <View key={member.user_id} className="items-center gap-1" style={{ width: 56 }}>
-                  <View>
-                    <Avatar
-                      nickname={member.profile?.nickname}
-                      uri={member.profile?.avatar_url}
-                    />
-                    {member.role === 'owner' ? (
-                      <View className="absolute -right-0.5 -top-0.5 rounded-full bg-surface p-0.5">
-                        <Ionicons name="star" size={11} color="#F4603C" />
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text className="text-xs text-ink-muted" numberOfLines={1}>
-                    {member.profile?.nickname ?? '친구'}
-                  </Text>
-                </View>
+              <SectionTitle>정해진 것</SectionTitle>
+              {resolved.map((plan) => (
+                <ConfirmedCard
+                  key={plan.id}
+                  plan={plan}
+                  members={members}
+                  onPress={() => openPlan(plan.id)}
+                />
               ))}
             </View>
+          ) : null}
+
+          <View className="gap-3">
+            <SectionTitle count={open.length}>고르는 중</SectionTitle>
+            {open.length === 0 ? (
+              <NoPlans description={'"어디서 만날까?", "뭐 먹을까?"\n아래 버튼으로 하나 올려 볼까요?'} />
+            ) : (
+              open.map((plan) => (
+                <PlanRow key={plan.id} plan={plan} onPress={() => openPlan(plan.id)} />
+              ))
+            )}
           </View>
-        ) : null}
 
-        <View className="gap-2">
-          <Text className="text-sm font-bold text-ink-muted">정하는 중</Text>
-          {open.length === 0 ? (
-            <EmptyState
-              emoji="🤔"
-              title="지금 정하는 건 없어요"
-              description={'"어디서 만날까?", "뭐 먹을까?"\n하나 올려 볼까요?'}
-            />
-          ) : (
-            open.map((plan) => (
-              <PlanCard
-                key={plan.id}
-                plan={plan}
-                onPress={() =>
-                  router.push({
-                    pathname: '/group/[id]/plan/[planId]',
-                    params: { id: groupId, planId: plan.id },
-                  })
-                }
-              />
-            ))
-          )}
-        </View>
+          {closed.length > 0 ? (
+            <View className="gap-3">
+              <SectionTitle>지난 것들</SectionTitle>
+              {closed.map((plan) => (
+                <PlanRow key={plan.id} plan={plan} muted onPress={() => openPlan(plan.id)} />
+              ))}
+            </View>
+          ) : null}
+        </ScrollView>
+      </View>
 
-        {closed.length > 0 ? (
-          <View className="gap-2">
-            <Text className="text-sm font-bold text-ink-muted">지난 것들</Text>
-            {closed.map((plan) => (
-              <PlanCard
-                key={plan.id}
-                plan={plan}
-                onPress={() =>
-                  router.push({
-                    pathname: '/group/[id]/plan/[planId]',
-                    params: { id: groupId, planId: plan.id },
-                  })
-                }
-              />
-            ))}
-          </View>
-        ) : null}
-
-      </ScrollView>
-
-      <View className="absolute bottom-6 left-5 right-5">
+      {/* 진입점은 이 버튼 하나다 — 카드 안 CTA 도, 떠 있는 버튼도 두지 않는다. */}
+      <View
+        className="border-t border-surface-border bg-surface px-5 pt-3"
+        style={{ paddingBottom: bottom }}
+      >
         <Button
           label="정하기 만들기"
           size="lg"
+          className="w-full"
           onPress={() =>
             router.push({ pathname: '/group/[id]/new-plan', params: { id: groupId } })
           }
-          icon={<Ionicons name="add" size={18} color="#FFFFFF" />}
+          icon={<Ionicons name="add" size={19} color="#FFFFFF" />}
         />
       </View>
-    </Screen>
+    </View>
   );
 }
 
-function PlanCard({ plan, onPress }: { plan: DecisionPlan; onPress: () => void }) {
-  const urgent = plan.status === 'open' && isClosingSoon(plan.closes_at);
-
+/** 섹션 이름. count 를 주면 이름 옆에 개수 알약이 붙는다 (0 이면 안 붙는다). */
+function SectionTitle({ children, count }: { children: string; count?: number }) {
   return (
-    <Card onPress={onPress} highlighted={plan.status === 'resolved'}>
-      <View className="gap-2">
-        <View className="flex-row items-start gap-2">
-          <Text className="flex-1 text-base font-semibold text-ink" numberOfLines={2}>
-            {plan.title}
-          </Text>
-          <PlanStatusBadge status={plan.status} />
+    <View className="flex-row items-center gap-2">
+      <Text className="text-sm font-bold text-ink" accessibilityRole="header">
+        {children}
+      </Text>
+      {count ? (
+        <View className="rounded-full bg-brand-500 px-2 py-0.5">
+          <Text className="text-[11px] font-bold text-white">{count}</Text>
         </View>
-
-        <Text className={`text-xs ${urgent ? 'font-semibold text-brand-600' : 'text-ink-subtle'}`}>
-          {plan.status === 'open'
-            ? `마감까지 ${formatTimeLeft(plan.closes_at)}`
-            : `${formatDateTime(plan.closes_at)} 마감`}
-        </Text>
-      </View>
-    </Card>
+      ) : null}
+    </View>
   );
-}
-
-function splitPlans(plans: DecisionPlan[]) {
-  // tie 는 아직 안 끝난 상태다. 방장이 골라야 하므로 위에 남겨 둔다.
-  const open = plans.filter((plan) => plan.status === 'open' || plan.status === 'tie');
-  const closed = plans.filter((plan) => plan.status !== 'open' && plan.status !== 'tie');
-  return { open, closed };
 }

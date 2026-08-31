@@ -61,19 +61,47 @@ export default function NotificationsScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-surface-sunken" edges={['left', 'right']}>
-      <Stack.Screen
-        options={{
-          title: '알림',
-          headerRight:
-            unreadCount > 0
-              ? () => (
-                  <Pressable onPress={handleAllRead} hitSlop={12}>
-                    <Text className="text-sm font-semibold text-brand-600">모두 읽음</Text>
-                  </Pressable>
-                )
-              : undefined,
-        }}
-      />
+      <Stack.Screen options={{ title: '알림' }} />
+
+      {/*
+        헤더 우측에 두면 iOS 26 이 알약 배경을 씌워 배지처럼 보인다.
+        목록 첫 줄로 내리면 그 배경이 없어지고, 왼쪽 개수가 버튼이 무엇을 하는지 대신 말해 준다.
+
+        조건이 unreadCount 가 아니라 items.length 인 이유: 다 읽었다고 바가 사라지면
+        마지막 하나를 읽는 순간 리스트가 위로 튄다. 바는 두고 버튼만 재운다.
+      */}
+      {items.length > 0 ? (
+        <View className="flex-row items-center justify-between border-b border-surface-border bg-surface px-5 py-3">
+          <Text
+            className={`text-[13px] font-semibold ${
+              unreadCount === 0 ? 'text-ink-subtle' : 'text-ink-muted'
+            }`}
+          >
+            안 읽음 {unreadCount}개
+          </Text>
+
+          <Pressable
+            onPress={() => void handleAllRead()}
+            disabled={unreadCount === 0}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={
+              unreadCount === 0
+                ? '모두 읽음 — 안 읽은 알림이 없어요'
+                : `알림 ${unreadCount}개 모두 읽음으로 표시`
+            }
+            className={unreadCount === 0 ? 'py-1' : 'py-1 active:opacity-60'}
+          >
+            <Text
+              className={`text-sm font-semibold ${
+                unreadCount === 0 ? 'text-ink-subtle' : 'text-brand-600'
+              }`}
+            >
+              모두 읽음
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <FlatList
         data={items}
@@ -153,7 +181,7 @@ function describeKind(item: NotificationItem): RowLook {
     return {
       box: 'bg-surface-sunken border border-surface-border',
       icon: 'help-outline',
-      iconColor: '#9CA3AF',
+      iconColor: '#898F9A',
       groupColor: 'text-ink-muted',
     };
   }
@@ -172,7 +200,7 @@ function describeKind(item: NotificationItem): RowLook {
       return {
         box: 'bg-accent-100',
         icon: 'checkmark',
-        iconColor: '#12876F',
+        iconColor: '#118069',
         groupColor: 'text-accent-700',
       };
     case 'tie':

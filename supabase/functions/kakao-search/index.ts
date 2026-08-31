@@ -9,6 +9,8 @@
 // 앱은 고른 결과를 그대로 insert 하면 된다.
 // ============================================================
 
+import { createClient } from '@supabase/supabase-js';
+
 import { errorResponse, handlePreflight, jsonResponse } from '../_shared/cors.ts';
 
 const KAKAO_ENDPOINT = 'https://dapi.kakao.com/v2/local/search/keyword.json';
@@ -96,8 +98,37 @@ Deno.serve(async (req) => {
     return errorResponse('POST 로 호출해 주세요', 405);
   }
 
-  // 플랫폼이 JWT 를 검증하지만(verify_jwt), 설정 실수를 대비해 한 번 더 본다.
-  if (!req.headers.get('Authorization')) {
+  // 헤더가 있는지 보는 것만으로는 부족하다. 플랫폼의 verify_jwt 는 "서명이 이
+  // 프로젝트 것인가" 만 보는데, **anon key 자체가 그 조건을 만족하는 유효한 JWT** 이고
+  // 설계상 앱 번들에 들어간다. 번들에서 꺼낸 키 하나로 계정 없이 이 함수를 무한히
+  // 부를 수 있었고, 그러면 카카오 일일 쿼터가 소진돼 장소 검색이 전면 장애가 난다
+  // (심하면 카카오가 키를 정지한다). CORS 가 '*' 라 브라우저에서도 불린다.
+  //
+  // 그래서 토큰이 **실제 사용자 세션인지**를 확인한다. anon key 로는 getUser 가
+  // 사용자를 돌려주지 않는다.
+  const authHeader = req.headers.get('Authorization');
+  if (!authHeader) {
+    return errorResponse('로그인이 필요해요', 401);
+  }
+
+  // 두 값은 Edge Function 런타임이 자동으로 넣어 준다. 따로 시크릿을 만들 필요가 없다.
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  if (!supabaseUrl || !anonKey) {
+    console.error('SUPABASE_URL / SUPABASE_ANON_KEY 가 없습니다');
+    return errorResponse('서버 설정이 올바르지 않아요', 500);
+  }
+
+  // 사용량 상한 검사에도 같은 클라이언트를 쓴다. 사용자 토큰이 실려 있어야
+  // consume_kakao_search_quota() 안의 auth.uid() 가 이 사람으로 잡힌다.
+  const client = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: authHeader } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: { user } } = await client.auth.getUser();
+
+  if (!user) {
     return errorResponse('로그인이 필요해요', 401);
   }
 
@@ -119,6 +150,29 @@ Deno.serve(async (req) => {
   const query = body.query?.trim();
   if (!query) {
     return errorResponse('검색어를 입력해 주세요');
+  }
+
+  // ── 사용량 상한 ────────────────────────────────────────────
+  //
+  // 카카오 일일 쿼터는 앱 전체가 함께 쓰는 하나의 한도다. 로그인만 하면
+  // 무제한이던 상태에서는 한 사람이 그것을 다 태워 **모든 사용자의 장소 검색을
+  // 멈출 수 있었다.** 상한값의 근거는 마이그레이션
+  // 20260826092740_kakao_search_rate_limit.sql 에 적어 두었다.
+  //
+  // 빈 검색어 오타로 하루치를 태우지 않도록 검증 뒤에 둔다. 카카오를 부르기
+  // 전이라 막힌 요청은 쿼터를 건드리지 않는다.
+  //
+  // ★ 카운터가 실패하면 통과시킨다(fail open). 반대로 짜면 DB 가 한 번
+  //   딸꾹질할 때 장소 검색 전체가 죽는다 — 막으려던 장애를 우리 손으로
+  //   만드는 셈이다. 상한은 남용을 늦추는 장치이지 인증이 아니다.
+  const { data: withinQuota, error: quotaError } = await client.rpc(
+    'consume_kakao_search_quota',
+  );
+
+  if (quotaError) {
+    console.error('사용량 상한 검사 실패 — 통과시킵니다', quotaError);
+  } else if (withinQuota === false) {
+    return errorResponse('장소 검색을 너무 많이 했어요. 잠시 후 다시 시도해 주세요.', 429);
   }
 
   const params = new URLSearchParams({ query });

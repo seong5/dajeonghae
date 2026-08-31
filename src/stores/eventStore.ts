@@ -24,13 +24,30 @@ export interface CreateEventInput {
   allDay?: boolean;
 }
 
+/** 홈의 「곧 만나요」 한 건. 그룹 이름을 같이 들고 온다. */
+export interface UpcomingEvent extends CalendarEvent {
+  group: { name: string } | null;
+}
+
+/**
+ * 홈이 보여 주는 약속 개수.
+ *
+ * 첫 건은 날짜 블록이 달린 큰 카드, 둘째는 한 줄로 눕습니다. 셋부터는 홈이 감당할
+ * 세로 공간이 없어 「전체 보기」로 캘린더에 넘깁니다.
+ */
+const UPCOMING_LIMIT = 2;
+
 interface EventState {
   events: CalendarEvent[];
   loading: boolean;
   /** 마지막으로 불러온 달 (yyyy-MM) */
   loadedMonth: string | null;
+  /** 지금 이후로 가장 가까운 일정 몇 건. 아직 안 읽었거나 없으면 빈 배열. */
+  upcoming: UpcomingEvent[];
 
   fetchMonth: (month: Date) => Promise<void>;
+  /** 홈 전용. 달 단위가 아니라 "다음 몇 건" 이라 fetchMonth 로는 답이 안 나온다. */
+  fetchUpcoming: () => Promise<void>;
   createEvent: (input: CreateEventInput) => Promise<CalendarEvent>;
   deleteEvent: (eventId: string) => Promise<void>;
   findConflicts: (
@@ -45,6 +62,7 @@ export const useEventStore = create<EventState>((set) => ({
   events: [],
   loading: false,
   loadedMonth: null,
+  upcoming: [],
 
   fetchMonth: async (month) => {
     const fixtures = activeFixtures();
@@ -75,7 +93,11 @@ export const useEventStore = create<EventState>((set) => ({
         .gt('ends_at', from.toISOString())
         .order('starts_at', { ascending: true });
 
-      if (error) throw new Error('일정을 불러오지 못했어요');
+      if (error) {
+        // 원문을 안 남기면 콘솔에 한국어 한 줄만 남고 원인 흔적이 사라진다.
+        console.warn('일정을 불러오지 못했어요', error.code, error.message, error.hint);
+        throw new Error('일정을 불러오지 못했어요');
+      }
 
       set({
         events: data ?? [],
@@ -84,6 +106,43 @@ export const useEventStore = create<EventState>((set) => ({
     } finally {
       set({ loading: false });
     }
+  },
+
+  fetchUpcoming: async () => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      const now = Date.now();
+      const next = fixtures.events
+        .filter((event) => new Date(event.starts_at).getTime() >= now)
+        .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+        .slice(0, UPCOMING_LIMIT);
+      set({
+        upcoming: next.map((event) => {
+          const group = event.group_id
+            ? (fixtures.groups.find((candidate) => candidate.id === event.group_id) ?? null)
+            : null;
+          return { ...event, group: group && { name: group.name } };
+        }),
+      });
+      return;
+    }
+
+    // RLS 가 "내 일정 + 내가 속한 그룹 일정" 만 내려 주므로 앱에서 따로 거를 게 없다.
+    // 한 줄 리터럴이어야 supabase-js 가 결과 타입을 추론한다.
+    const { data, error } = await supabase
+      .from('events')
+      .select('*, group:groups(name)')
+      .gte('starts_at', new Date().toISOString())
+      .order('starts_at', { ascending: true })
+      .limit(UPCOMING_LIMIT);
+
+    if (error) {
+      // 홈의 한 카드일 뿐이라 던지지 않는다. 화면 전체를 비울 이유가 없다.
+      console.warn('다가오는 약속을 불러오지 못했어요', error.code, error.message, error.hint);
+      return;
+    }
+
+    set({ upcoming: data ?? [] });
   },
 
   createEvent: async (input) => {

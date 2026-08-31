@@ -1,13 +1,37 @@
 import { create } from 'zustand';
 
 import { activeFixtures } from '@/lib/fixtures';
+import { GROUP_IMAGE_BUCKET, removeUploadedImage, uploadPublicImage } from '@/lib/imageUpload';
 import { supabase } from '@/lib/supabase';
+import { useAuthStore } from '@/stores/authStore';
 import type { Group, GroupRole, Profile } from '@/types/database';
 
 export interface GroupSummary extends Group {
   /** 내가 이 그룹에서 방장인지 */
   role: GroupRole;
+  /**
+   * 이 그룹의 인원. 홈의 그룹 타일이 "4명" 으로 쓴다.
+   *
+   * null 은 "0명" 이 아니라 "못 셌다" 다 — 집계만 실패해도 그룹 목록 자체는 살려 두고,
+   * 화면은 이때 인원 줄을 아예 그리지 않는다.
+   */
+  memberCount: number | null;
 }
+
+/** 내가 **만든** 그룹이 몇 개인지. `my_group_quota` RPC 가 서버에서 센다. */
+export interface GroupQuota {
+  used: number;
+  allowed: number;
+}
+
+/**
+ * 그룹 개수 상한에 걸렸다.
+ *
+ * 이름이 잘못된 게 아니라서 화면이 다르게 보여 준다 — 이름 입력칸 아래
+ * 빨간 글씨로 붙이면 사용자가 이름을 고치려 든다.
+ * (planStore 의 optionInsertError 와 같은, 에러 코드로 갈라 주는 패턴)
+ */
+export class GroupQuotaError extends Error {}
 
 export interface MemberWithProfile {
   user_id: string;
@@ -21,7 +45,14 @@ interface GroupState {
   loading: boolean;
   membersByGroup: Record<string, MemberWithProfile[]>;
 
+  /**
+   * 내가 만든 그룹 개수. null 은 "0개" 가 아니라 "못 셌다" 다 —
+   * memberCount 와 같은 규칙이고, 화면은 이때 개수 줄을 아예 그리지 않는다.
+   */
+  quota: GroupQuota | null;
+
   fetchGroups: () => Promise<void>;
+  fetchQuota: () => Promise<void>;
   createGroup: (name: string, description?: string) => Promise<Group>;
   joinByCode: (code: string) => Promise<Group>;
   fetchMembers: (groupId: string) => Promise<void>;
@@ -33,6 +64,10 @@ interface GroupState {
     groupId: string,
     patch: { name?: string; description?: string | null },
   ) => Promise<void>;
+  /** 방장만. 대표 이미지 올리기·바꾸기 (base64 한 장) */
+  updateGroupImage: (groupId: string, base64: string) => Promise<void>;
+  /** 방장만. 대표 이미지 지우기 */
+  removeGroupImage: (groupId: string) => Promise<void>;
   /** 방장만. 멤버 내보내기 */
   kickMember: (groupId: string, userId: string) => Promise<void>;
   /** 방장만. 승격+강등을 한 트랜잭션으로 (transfer_group_ownership RPC) */
@@ -47,6 +82,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   groups: [],
   loading: false,
   membersByGroup: {},
+  quota: null,
 
   fetchGroups: async () => {
     const fixtures = activeFixtures();
@@ -57,8 +93,10 @@ export const useGroupStore = create<GroupState>((set, get) => ({
 
     set({ loading: true });
     try {
-      const { data: auth } = await supabase.auth.getUser();
-      const userId = auth.user?.id;
+      // getUser() 는 /auth/v1/user 왕복이고, 실패해도 error 를 버려서 "그룹이 없다" 와
+      // 구별되지 않는다. 세션은 authStore 가 이미 들고 있다.
+      // (신원은 RLS 가 서버에서 다시 판정하므로 이 id 는 필터 용도일 뿐이다.)
+      const userId = useAuthStore.getState().session?.user.id;
       if (!userId) {
         set({ groups: [] });
         return;
@@ -67,17 +105,28 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       // 내 멤버십을 훑으면서 그룹을 딸려 온다.
       // user_id 로 꼭 걸러야 한다 — RLS 는 "같은 그룹의 모든 멤버 행" 을 보여 주므로
       // 그냥 읽으면 멤버 수만큼 같은 그룹이 중복해서 나온다.
+      // 인원은 중첩 임베드의 집계로 함께 센다 — 그룹당 왕복을 늘리지 않으려는 것이다.
+      // 문자열을 쪼개 이어붙이면 결과 타입이 any 가 되므로 한 줄 리터럴로 둔다.
       const { data, error } = await supabase
         .from('group_members')
-        .select('role, groups(*)')
+        .select('role, groups(*, members:group_members(count))')
         .eq('user_id', userId)
         .order('joined_at', { ascending: false });
 
-      if (error) throw new Error('그룹을 불러오지 못했어요');
+      if (error) {
+        // 원문을 안 남기면 콘솔에 한국어 한 줄만 남고 원인 흔적이 사라진다.
+        // hint 는 권한 계열(42501)에서 고칠 SQL 을 그대로 알려 준다.
+        console.warn('그룹을 불러오지 못했어요', error.code, error.message, error.hint);
+        throw new Error('그룹을 불러오지 못했어요');
+      }
 
       const groups = (data ?? [])
-        .filter((row): row is typeof row & { groups: Group } => row.groups !== null)
-        .map((row) => ({ ...row.groups, role: row.role }));
+        .filter((row) => row.groups !== null)
+        .map((row) => {
+          // PostgREST 는 집계를 [{ count: n }] 로 내려 준다. 형태가 어긋나면 null 로 둔다.
+          const { members, ...group } = row.groups;
+          return { ...group, role: row.role, memberCount: members?.[0]?.count ?? null };
+        });
 
       set({ groups });
     } finally {
@@ -95,11 +144,38 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       p_description: description?.trim() || null,
     });
 
-    if (error) throw new Error(error.message || '그룹을 만들지 못했어요');
+    if (error) {
+      // create_group 이 던지는 다른 예외는 42501(로그인 필요) 하나뿐이라,
+      // 이 RPC 에서 P0001 은 곧 개수 초과다. 문구는 DB 가 이미 한국어로 말해 준다.
+      if (error.code === 'P0001') throw new GroupQuotaError(error.message);
+      throw new Error(error.message || '그룹을 만들지 못했어요');
+    }
     if (!data) throw new Error('그룹을 만들지 못했어요');
 
     await get().fetchGroups();
+    // 개수는 곁가지다. 못 읽어도 그룹은 이미 만들어졌으므로 기다리지 않는다.
+    void get().fetchQuota();
     return data;
+  },
+
+  fetchQuota: async () => {
+    const fixtures = activeFixtures();
+    if (fixtures) {
+      set({ quota: fixtures.quota });
+      return;
+    }
+
+    // 앱이 직접 셀 수 없다 — fetchGroups 는 group_members 를 타고 오므로
+    // **내가 만들고 나간 그룹이 빠진다.** 서버가 세야 숫자가 맞는다.
+    const { data, error } = await supabase.rpc('my_group_quota');
+    if (error) {
+      // 개수를 못 읽는다고 그룹 만들기를 막을 이유는 없다. 안내 한 줄이 빠질 뿐이다.
+      console.warn('만든 그룹 수를 읽지 못했어요', error.code, error.message);
+      return;
+    }
+
+    // returns table 이라 한 줄짜리 배열로 온다.
+    set({ quota: data?.[0] ?? null });
   },
 
   joinByCode: async (code) => {
@@ -108,9 +184,13 @@ export const useGroupStore = create<GroupState>((set, get) => ({
 
     const { data, error } = await supabase.rpc('join_group_by_code', { p_code: normalized });
 
-    // DB 함수가 이미 한국어로 말해 준다 ('존재하지 않는 초대코드예요' 등)
+    // DB 함수가 이미 한국어로 말해 준다 (시도 횟수 초과 등)
     if (error) throw new Error(error.message || '참여하지 못했어요');
-    if (!data) throw new Error('참여하지 못했어요');
+
+    // 없는 코드는 예외가 아니라 null 로 온다. DB 가 raise 를 하면 그 호출이 통째로
+    // 롤백되면서 시도 횟수 카운터까지 되돌아가 브루트포스 제한이 무력해진다
+    // (20260828061341_join_code_limit_no_raise.sql).
+    if (!data) throw new Error('존재하지 않는 초대코드예요');
 
     await get().fetchGroups();
     return data;
@@ -207,6 +287,66 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     }));
   },
 
+  // ── 대표 이미지 ──────────────────────────────────────────
+  //
+  // authStore 의 프로필 사진과 같은 골격입니다: 올리고 → 행을 갱신하고 → 옛 파일을
+  // 지운다. 순서가 중요합니다 — 행 갱신이 실패하면 방금 올린 파일은 아무도 가리키지
+  // 않는 쓰레기이고, 옛 파일을 먼저 지우면 갱신에 실패했을 때 사진이 사라집니다.
+
+  updateGroupImage: async (groupId, base64) => {
+    const previous = get().getGroup(groupId)?.image_url ?? null;
+
+    // 경로 첫 칸이 group_id 여야 Storage 정책(방장인가)을 통과합니다.
+    const publicUrl = await uploadPublicImage(GROUP_IMAGE_BUCKET, groupId, base64);
+
+    const { data, error } = await supabase
+      .from('groups')
+      .update({ image_url: publicUrl })
+      .eq('id', groupId)
+      .select()
+      .single();
+
+    if (error) {
+      await removeUploadedImage(GROUP_IMAGE_BUCKET, publicUrl).catch(() => undefined);
+      throw new Error('사진을 저장하지 못했어요. 방장만 바꿀 수 있어요.');
+    }
+
+    set((state) => ({
+      groups: state.groups.map((group) =>
+        group.id === groupId ? { ...group, ...data } : group,
+      ),
+    }));
+
+    // 옛 파일은 이제 아무도 안 씁니다. 안 지우면 바꿀 때마다 쌓이고, 공개 버킷이라
+    // 옛 URL 도 계속 열려 있습니다. 실패해도 알리지 않습니다 — 사진은 이미 바뀌었습니다.
+    await removeUploadedImage(GROUP_IMAGE_BUCKET, previous).catch((caught) => {
+      console.warn('옛 그룹 사진을 지우지 못했어요', caught);
+    });
+  },
+
+  removeGroupImage: async (groupId) => {
+    const previous = get().getGroup(groupId)?.image_url ?? null;
+
+    const { data, error } = await supabase
+      .from('groups')
+      .update({ image_url: null })
+      .eq('id', groupId)
+      .select()
+      .single();
+
+    if (error) throw new Error('사진을 지우지 못했어요. 방장만 지울 수 있어요.');
+
+    set((state) => ({
+      groups: state.groups.map((group) =>
+        group.id === groupId ? { ...group, ...data } : group,
+      ),
+    }));
+
+    await removeUploadedImage(GROUP_IMAGE_BUCKET, previous).catch((caught) => {
+      console.warn('그룹 사진 파일을 지우지 못했어요', caught);
+    });
+  },
+
   kickMember: async (groupId, userId) => {
     const { error } = await supabase
       .from('group_members')
@@ -224,6 +364,18 @@ export const useGroupStore = create<GroupState>((set, get) => ({
         ),
       },
     }));
+
+    // 초대코드는 **모든 멤버가 볼 수 있다** (groups SELECT 정책이 행 전체를 연다).
+    // 그래서 코드를 그대로 두면 내보낸 사람이 그 코드로 곧장 다시 들어온다 —
+    // 내보내기가 사실상 무효가 된다. 여기서 자동으로 새로 만든다.
+    //
+    // 실패해도 throw 하지 않는다. 내보내기는 이미 끝났고, 되돌릴 수도 없다.
+    // 방장은 설정 화면에서 직접 다시 만들 수 있다.
+    try {
+      await get().rotateInviteCode(groupId);
+    } catch (caught) {
+      console.warn('내보낸 뒤 초대코드를 새로 만들지 못했어요', caught);
+    }
   },
 
   transferOwnership: async (groupId, toUserId) => {
@@ -255,12 +407,24 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   },
 
   deleteGroup: async (groupId) => {
+    // 대표 이미지는 **삭제보다 먼저** 지웁니다. 그룹 행이 사라지면 Storage 정책
+    // (그 그룹의 방장인가)이 더 이상 참일 수 없어 파일을 영영 못 지웁니다.
+    // 공개 버킷이라 남은 파일의 URL 은 계속 열려 있습니다.
+    // 실패해도 삭제는 계속합니다 — 사진 한 장 때문에 막을 수는 없습니다.
+    const image = get().getGroup(groupId)?.image_url ?? null;
+    await removeUploadedImage(GROUP_IMAGE_BUCKET, image).catch((caught) => {
+      console.warn('그룹 사진을 지우지 못했어요', caught);
+    });
+
     const { error } = await supabase.from('groups').delete().eq('id', groupId);
     if (error) throw new Error('그룹을 지우지 못했어요. 방장만 지울 수 있어요.');
 
     set((state) => ({
       groups: state.groups.filter((group) => group.id !== groupId),
     }));
+
+    // 지운 만큼 만들 수 있는 개수가 돌아온다.
+    void get().fetchQuota();
   },
 
   getGroup: (groupId) => get().groups.find((group) => group.id === groupId),

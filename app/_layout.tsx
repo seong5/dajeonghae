@@ -1,5 +1,7 @@
 import '../global.css';
 
+import { Archivo_700Bold } from '@expo-google-fonts/archivo/700Bold';
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -20,12 +22,20 @@ const headerStyle = {
   headerTintColor: '#1F2430',
   headerTitleStyle: { fontWeight: '600' as const },
   headerShadowVisible: false,
+  // 라벨 없이 화살표만. title 을 안 준 라우트는 세그먼트명("(tabs)")이 그대로 노출되고,
+  // group/[id] 처럼 title 이 빈 화면도 있어 라벨을 일관되게 만들 방법이 없다.
+  headerBackButtonDisplayMode: 'minimal' as const,
   contentStyle: { backgroundColor: '#FFF9F6' },
 };
 
 export default function RootLayout() {
   const status = useAuthStore((state) => state.status);
   const initialize = useAuthStore((state) => state.initialize);
+
+  // 티켓의 숫자 전용 서체. config plugin 이 아니라 런타임 로딩인 이유는 Expo Go 다 —
+  // plugin 방식은 네이티브 빌드를 요구해서 Expo Go 에서는 폰트가 안 뜬다.
+  // 실패해도 화면을 막지 않는다. 시스템 폰트로 떨어질 뿐이고, 티켓은 그래도 읽힌다.
+  const [fontsLoaded, fontError] = useFonts({ Archivo_700Bold });
 
   const onboardingSeen = useOnboardingStore((state) => state.seen);
   const loadOnboarding = useOnboardingStore((state) => state.load);
@@ -51,7 +61,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <StatusBar style="dark" />
         {/* 온보딩 플래그를 읽기 전에 화면을 정하면 로그인 화면이 한 번 스쳤다 사라진다. */}
-        {status === 'loading' || onboardingSeen === null ? (
+        {status === 'loading' || onboardingSeen === null || !(fontsLoaded || fontError) ? (
           <SplashView />
         ) : (
           <RootStack signedIn={signedIn} onboarded={onboardingSeen} />
@@ -73,12 +83,16 @@ function RootStack({ signedIn, onboarded }: { signedIn: boolean; onboarded: bool
         />
         <Stack.Screen name="join" options={{ title: '초대코드로 참여', presentation: 'modal' }} />
         <Stack.Screen name="notifications" options={{ title: '알림' }} />
-        <Stack.Screen name="group/[id]/index" options={{ title: '' }} />
-        {/* 타이틀은 방장/멤버에 따라 화면 안에서 바꾼다 */}
-        <Stack.Screen name="group/[id]/settings" options={{ title: '그룹 정보' }} />
-        <Stack.Screen name="group/[id]/new-plan" options={{ title: '무엇을 정할까요?' }} />
-        <Stack.Screen name="group/[id]/plan/[planId]/index" options={{ title: '' }} />
+        {/* 그룹 홈은 브랜드 색 머리를 상태바까지 끌어올린다 (features/group/GroupHeader). */}
+        <Stack.Screen name="group/[id]/index" options={{ headerShown: false }} />
+        {/* 그룹 정보도 상태 색을 상태바까지 올린다 (features/group/GroupInfoHeader). */}
+        <Stack.Screen name="group/[id]/settings" options={{ headerShown: false }} />
+        {/* 화면 안 첫 라벨이 "무엇을 정할까요?" 라 헤더는 다른 문장을 쓴다 */}
+        <Stack.Screen name="group/[id]/new-plan" options={{ title: '다 같이 정해요' }} />
+        {/* 정하기 상세도 상태 색을 상태바까지 올린다 (features/plan/PlanHeader). */}
+        <Stack.Screen name="group/[id]/plan/[planId]/index" options={{ headerShown: false }} />
         <Stack.Screen name="group/[id]/plan/[planId]/add-option" options={{ title: '후보 올리기' }} />
+        <Stack.Screen name="group/[id]/plan/[planId]/edit" options={{ title: '정하기 고치기' }} />
         <Stack.Screen
           name="event/new"
           options={{ title: '일정 추가', presentation: 'modal' }}
@@ -93,6 +107,8 @@ function RootStack({ signedIn, onboarded }: { signedIn: boolean; onboarded: bool
       {/* 로그인 전 */}
       <Stack.Protected guard={!signedIn && onboarded}>
         <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
+        {/* 로그인 화면의 「이메일로 계속하기」가 여는 곳. 헤더 뒤로가기가 복귀 경로다. */}
+        <Stack.Screen name="(auth)/email" options={{ title: '이메일로 계속하기' }} />
       </Stack.Protected>
     </Stack>
   );

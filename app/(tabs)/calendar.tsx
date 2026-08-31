@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { addMonths, format, isSameMonth, startOfMonth } from 'date-fns';
 import { ko } from 'date-fns/locale';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Badge, Button, Loading, Screen } from '@/components/ui';
+import { planOfEvent } from '@/features/calendar/eventTarget';
 import { MonthGrid, dayKey } from '@/features/calendar/MonthGrid';
-import { formatDayLabel, formatRange, toDate } from '@/lib/format';
+import { formatDayLabel, formatEventWhen, toDate } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
 import type { CalendarEvent } from '@/types/database';
 
@@ -17,14 +18,54 @@ export default function CalendarScreen() {
   const loading = useEventStore((state) => state.loading);
   const fetchMonth = useEventStore((state) => state.fetchMonth);
 
-  const [month, setMonth] = useState(() => new Date());
-  const [selected, setSelected] = useState(() => new Date());
+  // 확정된 약속에서 「열기」로 들어오면 그 날짜를 펴 놓는다 (features/plan/MeetAtCard).
+  // 탭이라 화면이 살아 있는 채로 다시 들어올 수 있어서, 초기값만이 아니라 변화도 본다.
+  const { date } = useLocalSearchParams<{ date?: string }>();
+  const requested = parseDayParam(date);
+
+  const [month, setMonth] = useState(() => requested ?? new Date());
+  const [selected, setSelected] = useState(() => requested ?? new Date());
+
+  // 의존성이 requested 가 아니라 date 인 것은 일부러다 — parseDayParam 은 매 렌더마다
+  // 새 Date 를 만들어서 requested 를 넣으면 무한히 다시 돈다. 문자열이 바뀔 때만 맞춘다.
+  useEffect(() => {
+    const next = parseDayParam(date);
+    if (!next) return;
+    setSelected(next);
+    setMonth(startOfMonth(next));
+  }, [date]);
+
+  // 스토어는 실패하면 던진다. 잡지 않으면 uncaught rejection 이 되고, 그냥 삼키면
+  // "이 달은 비었다" 는 거짓말이 된다 — 둘을 구별한다. (홈 화면과 같은 처방)
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      await fetchMonth(month);
+      setLoadFailed(false);
+    } catch {
+      // 원인은 eventStore 가 이미 console.warn 으로 남겼다.
+      setLoadFailed(true);
+    }
+  }, [fetchMonth, month]);
 
   useFocusEffect(
     useCallback(() => {
-      void fetchMonth(month);
-    }, [fetchMonth, month]),
+      void load();
+    }, [load]),
   );
+
+  // 확정 일정만 갈 곳이 있다. 판정은 홈의 「곧 만나요」와 같은 헬퍼를 쓴다.
+  const openPlanOf = (event: CalendarEvent) => {
+    const target = planOfEvent(event);
+    if (!target) return undefined;
+
+    return () =>
+      router.push({
+        pathname: '/group/[id]/plan/[planId]',
+        params: { id: target.groupId, planId: target.planId },
+      });
+  };
 
   const conflicting = useMemo(() => findOverlaps(events), [events]);
   const eventsByDay = useMemo(() => groupByDayKey(events), [events]);
@@ -80,9 +121,11 @@ export default function CalendarScreen() {
 
       {loading && events.length === 0 ? (
         <Loading />
+      ) : loadFailed && events.length === 0 ? (
+        <EmptyMonth failed onAction={() => void load()} />
       ) : events.length === 0 ? (
         // 그 달이 통째로 비었을 때. 그리드는 그대로 두고 아래만 바꾼다.
-        <EmptyMonth onAdd={() => router.push('/event/new')} />
+        <EmptyMonth onAction={() => router.push('/event/new')} />
       ) : (
         <ScrollView
           className="flex-1"
@@ -102,13 +145,18 @@ export default function CalendarScreen() {
                 <View className="flex-row items-center gap-2 rounded-2xl border border-brand-200 bg-brand-100 px-3.5 py-3">
                   <Ionicons name="alert-circle-outline" size={17} color="#932E19" />
                   <Text className="text-[13px] font-semibold text-brand-800">
-                    이 시간에 일정이 겹쳐요
+                    비슷한 시간에 다른 일정이 있어요
                   </Text>
                 </View>
               ) : null}
 
               {selectedEvents.map((event) => (
-                <EventCard key={event.id} event={event} conflicting={conflicting.has(event.id)} />
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  conflicting={conflicting.has(event.id)}
+                  onOpenPlan={openPlanOf(event)}
+                />
               ))}
             </>
           )}
@@ -128,27 +176,54 @@ export default function CalendarScreen() {
   );
 }
 
-function EmptyMonth({ onAdd }: { onAdd: () => void }) {
+/** 달이 비었을 때. failed 면 "못 불러왔다" 쪽으로 얼굴을 바꾼다. */
+function EmptyMonth({ failed = false, onAction }: { failed?: boolean; onAction: () => void }) {
   return (
     <View className="flex-1 items-center justify-center gap-3.5 px-10 pb-20">
-      <Ionicons name="calendar-outline" size={48} color="#FFC7B8" />
-      <Text className="text-lg font-bold text-ink">이 달은 아직 비어 있어요</Text>
-      <Text className="text-center text-sm leading-6 text-ink-muted">
-        그룹에서 정해진 일정이 여기 모여요.{'\n'}직접 일정을 넣을 수도 있어요.
+      <Ionicons
+        name={failed ? 'cloud-offline-outline' : 'calendar-outline'}
+        size={48}
+        color="#FFC7B8"
+      />
+      <Text className="text-lg font-bold text-ink">
+        {failed ? '일정을 불러오지 못했어요' : '이 달은 아직 비어 있어요'}
       </Text>
-      <Button label="일정 추가하기" variant="secondary" onPress={onAdd} className="mt-1" />
+      <Text className="text-center text-sm leading-6 text-ink-muted">
+        {failed
+          ? `잠깐 연결이 흔들렸나 봐요.\n조금 뒤에 다시 시도해 주세요.`
+          : `그룹에서 정해진 일정이 여기 모여요.\n직접 일정을 넣을 수도 있어요.`}
+      </Text>
+      <Button
+        label={failed ? '다시 시도' : '일정 추가하기'}
+        variant="secondary"
+        onPress={onAction}
+        className="mt-1"
+      />
     </View>
   );
 }
 
-function EventCard({ event, conflicting }: { event: CalendarEvent; conflicting: boolean }) {
+function EventCard({
+  event,
+  conflicting,
+  onOpenPlan,
+}: {
+  event: CalendarEvent;
+  conflicting: boolean;
+  /** 없으면 눌리지 않는다 — 갈 곳이 있는 일정에만 준다. */
+  onOpenPlan?: () => void;
+}) {
   const fromDecision = event.source === 'decision';
 
   return (
-    <View
+    <Pressable
+      onPress={onOpenPlan}
+      disabled={!onOpenPlan}
+      accessibilityRole={onOpenPlan ? 'button' : undefined}
+      accessibilityLabel={onOpenPlan ? `${event.title} 정하기 보기` : undefined}
       className={`flex-row gap-3.5 rounded-2xl border bg-surface p-4 ${
         conflicting ? 'border-brand-200' : 'border-surface-border'
-      }`}
+      } ${onOpenPlan ? 'active:bg-surface-sunken' : ''}`}
     >
       {/* 왼쪽 색 막대는 "어디서 온 일정인가" 를 나타낸다 (확정 / 개인·직접 등록). */}
       <View
@@ -161,7 +236,7 @@ function EventCard({ event, conflicting }: { event: CalendarEvent; conflicting: 
             conflicting ? 'font-semibold text-brand-800' : 'text-ink-muted'
           }`}
         >
-          {formatRange(event.starts_at, event.ends_at)}
+          {formatEventWhen(event.starts_at, event.ends_at, event.source)}
         </Text>
 
         <Text className="text-base font-bold text-ink" numberOfLines={2}>
@@ -175,14 +250,17 @@ function EventCard({ event, conflicting }: { event: CalendarEvent; conflicting: 
         ) : null}
       </View>
 
-      <View>
+      <View className="items-end gap-1.5">
         {fromDecision ? (
           <Badge label="투표로 확정" tone="accent" />
         ) : event.group_id === null ? (
           <Badge label="개인" tone="neutral" />
         ) : null}
+
+        {/* 어떤 카드가 눌리는지 알려 주는 유일한 표시. */}
+        {onOpenPlan ? <Ionicons name="chevron-forward" size={16} color="#898F9A" /> : null}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -224,4 +302,14 @@ function findOverlaps(events: CalendarEvent[]): Set<string> {
   }
 
   return overlapping;
+}
+
+/**
+ * ?date=YYYY-MM-DD 를 Date 로. 형식이 아니거나 없으면 null 이고, 그때는 오늘로 연다.
+ * MonthGrid 의 dayKey 와 같은 형식이다.
+ */
+function parseDayParam(value: string | undefined): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const parsed = new Date(`${value}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }

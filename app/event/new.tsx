@@ -4,9 +4,9 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { DateTimeField } from '@/components/DateTimeField';
+import { DateTimeField, snapUpToStep } from '@/components/DateTimeField';
 import { Button, Field, Screen } from '@/components/ui';
-import { formatRange } from '@/lib/format';
+import { formatEventWhen } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
 import { useGroupStore } from '@/stores/groupStore';
 import type { CalendarEvent } from '@/types/database';
@@ -22,8 +22,8 @@ export default function NewEventScreen() {
   const [memo, setMemo] = useState('');
   const [groupId, setGroupId] = useState<string | null>(null);
 
-  const [startsAt, setStartsAt] = useState(() => addHours(new Date(), 1));
-  const [endsAt, setEndsAt] = useState(() => addHours(new Date(), 3));
+  const [startsAt, setStartsAt] = useState(() => snapUpToStep(addHours(new Date(), 1)));
+  const [endsAt, setEndsAt] = useState(() => snapUpToStep(addHours(new Date(), 3)));
 
   const [conflicts, setConflicts] = useState<CalendarEvent[]>([]);
   const [saving, setSaving] = useState(false);
@@ -171,7 +171,7 @@ function ConflictCard({ conflicts }: { conflicts: CalendarEvent[] }) {
         return (
           <View key={event.id} className="gap-1 rounded-xl bg-brand-50 px-3.5 py-3">
             <Text className="text-[13px] font-semibold text-brand-700">
-              {formatRange(event.starts_at, event.ends_at)}
+              {formatEventWhen(event.starts_at, event.ends_at, event.source)}
             </Text>
             <Text className="text-[15px] font-bold text-ink" numberOfLines={1}>
               {event.title}
@@ -208,6 +208,8 @@ function GroupChip({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
+      // h-10 은 40px 라 최소 터치 영역(44)에 4px 모자란다.
+      hitSlop={{ top: 2, bottom: 2 }}
       className={`h-10 justify-center rounded-full border px-4 ${
         active
           ? 'border-brand-500 bg-brand-500'

@@ -11,6 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.dajeonghae.app",
+      "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -39,6 +40,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-apple-authentication",
       "expo-secure-store",
       "expo-web-browser",
       [
@@ -46,7 +48,16 @@
         {
           "color": "#F4603C"
         }
-      ]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "프로필 사진과 모임 사진으로 쓸 사진을 고르기 위해 사진 접근이 필요해요. 고른 한 장만 불러오고 앨범을 들여다보지 않아요.",
+          "cameraPermission": "프로필 사진과 모임 사진을 바로 찍기 위해 카메라가 필요해요.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true
@@ -54,7 +65,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": ""
+        "projectId": "237c3a41-6c59-4172-aa97-20b2ebf051f3"
       }
     }
   }

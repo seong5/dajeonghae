@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Share, Text, View } from 'react-native';
 
 import {
   ActionSheet,
@@ -11,18 +12,27 @@ import {
   Card,
   EmptyState,
   Loading,
-  Screen,
+  useBottomBarOffset,
   type ActionSheetItem,
 } from '@/components/ui';
+import { dayKey } from '@/features/calendar/MonthGrid';
+import { MeetAtCard, PlanHeader, ResultBars, Toast, type ToastAction } from '@/features/plan';
 import { useRealtimePlan } from '@/hooks/useRealtimePlan';
-import { formatDateTime, formatTimeLeftSentence, isClosingSoon } from '@/lib/format';
+import { formatDateTime, toDate } from '@/lib/format';
+import { kakaoDirectionsUrl } from '@/lib/kakao';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore } from '@/stores/groupStore';
-import { usePlanStore, type PlanOptionWithStats } from '@/stores/planStore';
+import { REOPEN_NEEDS_DEADLINE, usePlanStore, type PlanOptionWithStats } from '@/stores/planStore';
 import type { DecisionPlan, VoteValue } from '@/types/database';
 
 /** 남은 시간 문구를 살아 있게 하는 간격 */
 const TICK_MS = 30_000;
+
+/** 토스트가 떠 있는 시간. CopyAddressPill 의 되돌림과 맞춘다. */
+const TOAST_MS = 1500;
+
+/** 「되돌리기」가 붙은 토스트는 더 오래 둔다 — 1.5초로는 읽고 손을 옮길 수 없다. */
+const TOAST_ACTION_MS = 5000;
 
 /** 동점이 아닐 때 매 렌더마다 새 Set 을 만들지 않으려고 */
 const EMPTY_IDS: ReadonlySet<string> = new Set();
@@ -39,6 +49,8 @@ export default function PlanDetailScreen() {
   const removeOption = usePlanStore((state) => state.removeOption);
   const resolveTie = usePlanStore((state) => state.resolveTie);
   const cancelPlan = usePlanStore((state) => state.cancelPlan);
+  const reopenPlan = usePlanStore((state) => state.reopenPlan);
+  const deletePlan = usePlanStore((state) => state.deletePlan);
   const fetchPlanDetail = usePlanStore((state) => state.fetchPlanDetail);
 
   const myId = useAuthStore((state) => state.session?.user.id);
@@ -50,6 +62,7 @@ export default function PlanDetailScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [toast, setToast] = useState<{ message: string; action?: ToastAction } | null>(null);
 
   useEffect(() => {
     if (!members) void fetchMembers(groupId).catch(() => undefined);
@@ -60,6 +73,21 @@ export default function PlanDetailScreen() {
     const timer = setInterval(() => forceTick((n) => n + 1), TICK_MS);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (toast === null) return;
+    const timer = setTimeout(() => setToast(null), toast.action ? TOAST_ACTION_MS : TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // 바닥에 서는 것(버튼 · 토스트)이 홈 인디케이터를 넘게 하는 거리. 셋이 같은 값을 쓴다.
+  const bottomBar = useBottomBarOffset();
+
+  const goBack = useCallback(() => {
+    // 알림을 눌러 바로 들어오면 돌아갈 곳이 없다. 그때는 그룹으로 보낸다.
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/group/[id]', params: { id: groupId } });
+  }, [router, groupId]);
 
   const handleVote = useCallback(
     async (optionId: string, value: VoteValue) => {
@@ -73,21 +101,27 @@ export default function PlanDetailScreen() {
   );
 
   const handleDelete = useCallback(
-    (optionId: string) => {
-      Alert.alert('이 후보를 지울까요?', '받은 표도 같이 사라져요.', [
-        { text: '취소', style: 'cancel' },
-        {
-          text: '지우기',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await removeOption(planId, optionId);
-            } catch (caught) {
-              Alert.alert('앗', caught instanceof Error ? caught.message : '지우지 못했어요');
-            }
+    (optionId: string, orphaned = false) => {
+      Alert.alert(
+        '이 후보를 지울까요?',
+        orphaned
+          ? '올린 분이 탈퇴해서 주인이 없는 후보예요. 받은 표도 같이 사라져요.'
+          : '받은 표도 같이 사라져요.',
+        [
+          { text: '취소', style: 'cancel' },
+          {
+            text: '지우기',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await removeOption(planId, optionId);
+              } catch (caught) {
+                Alert.alert('앗', caught instanceof Error ? caught.message : '지우지 못했어요');
+              }
+            },
           },
-        },
-      ]);
+        ],
+      );
     },
     [planId, removeOption],
   );
@@ -114,30 +148,65 @@ export default function PlanDetailScreen() {
     [planId, resolveTie],
   );
 
-  // 되돌릴 수 없는 동작이라 한 번 더 묻는다. 확인은 시트 안에서 끝나므로
-  // (ActionSheetItem.confirm) 여기서는 동작만 한다.
+  // 취소를 무른다. 되돌리는 동작이라 확인 창으로 다시 묻지 않는다.
+  const handleReopen = useCallback(async () => {
+    setToast(null);
+    try {
+      await reopenPlan(planId, groupId);
+      setToast({ message: '정하기를 다시 열었어요' });
+    } catch (caught) {
+      // 마감이 지난 정하기는 "언제까지 정할지" 를 다시 받아야 연다.
+      if (caught instanceof Error && caught.message === REOPEN_NEEDS_DEADLINE) {
+        router.push({
+          pathname: '/group/[id]/plan/[planId]/edit',
+          params: { id: groupId, planId, reopen: '1' },
+        });
+        return;
+      }
+      Alert.alert('앗', caught instanceof Error ? caught.message : '다시 열지 못했어요');
+    }
+  }, [planId, groupId, reopenPlan, router]);
+
+  // 확인은 시트 안에서 끝나므로 (ActionSheetItem.confirm) 여기서는 동작만 한다.
+  // 되돌릴 수 있는 동작이라, 끝나고 토스트에 무를 길을 같이 띄운다.
   const handleCancelPlan = useCallback(async () => {
     try {
       await cancelPlan(planId, groupId);
       // cancelPlan 은 그룹의 목록만 다시 읽는다. 지금 보고 있는 화면의
       // plan.status 는 상세를 다시 읽어야 바뀐다.
       await fetchPlanDetail(planId);
+      setToast({
+        message: '정하기를 취소했어요',
+        action: { label: '되돌리기', onPress: () => void handleReopen() },
+      });
     } catch (caught) {
       Alert.alert('앗', caught instanceof Error ? caught.message : '취소하지 못했어요');
     }
-  }, [planId, groupId, cancelPlan, fetchPlanDetail]);
+  }, [planId, groupId, cancelPlan, fetchPlanDetail, handleReopen]);
+
+  // 후보·표·알림은 물론 확정된 캘린더 일정까지 cascade 로 함께 사라진다
+  // (events.plan_id on delete cascade). 그래서 확인 문구를 상태별로 나눈다.
+  const handleDeletePlan = useCallback(async () => {
+    try {
+      await deletePlan(planId, groupId);
+      router.back();
+    } catch (caught) {
+      Alert.alert('앗', caught instanceof Error ? caught.message : '지우지 못했어요');
+    }
+  }, [planId, groupId, deletePlan, router]);
 
   if (!detail) {
     return (
-      <Screen>
-        <Stack.Screen options={{ title: '' }} />
+      <View className="flex-1 bg-surface-sunken">
+        <PlanHeader plan={null} onBack={goBack} />
         <Loading />
-      </Screen>
+      </View>
     );
   }
 
   const { plan, options } = detail;
   const isOpen = plan.status === 'open';
+  const isResolved = plan.status === 'resolved';
   const isOwner = group?.role === 'owner';
   const winner = options.find((option) => option.id === plan.confirmed_option_id) ?? null;
 
@@ -149,135 +218,241 @@ export default function PlanDetailScreen() {
       : EMPTY_IDS;
 
   const pickMode = plan.status === 'tie' && isOwner;
-  const others = options.filter((option) => option.id !== plan.confirmed_option_id);
+
+  // confirm_plan_option 과 같은 규칙 — datetime 은 이긴 후보의 시각이 곧 약속 시각이다.
+  const meetAt = plan.kind === 'datetime' ? (winner?.starts_at ?? plan.meet_at) : plan.meet_at;
+  const directionsUrl = winner ? kakaoDirectionsUrl(winner) : null;
+
+  const shareResult = () => {
+    if (!winner) return;
+    void Share.share({
+      message: buildResultMessage({
+        groupName: group?.name,
+        winner,
+        meetAt,
+        memberCount: members?.length ?? 0,
+        groupId,
+        planId,
+      }),
+    }).catch(() => undefined);
+  };
 
   // 상태에 따라 할 수 있는 보조 동작을 모은다. 비어 있으면 ⋯ 자체를 숨긴다.
   const menuActions: ActionSheetItem[] = [];
 
-  if (plan.status === 'open' || plan.status === 'tie') {
-    // RLS 「plans: 생성자 또는 방장만 수정」 과 같은 조건.
-    if (plan.created_by === myId || isOwner) {
-      menuActions.push({
-        label: '정하기 취소',
-        destructive: true,
-        onPress: () => void handleCancelPlan(),
-        confirm: {
-          title: '이 정하기를 취소할까요?',
-          description: '투표가 멈추고 되돌릴 수 없어요.',
-          confirmLabel: '취소하기',
-        },
-      });
-    }
-  }
+  // RLS 「plans: 생성자 또는 방장만 수정/삭제」 와 같은 조건.
+  const canManage = plan.created_by === myId || isOwner;
+  const isCancelled = plan.status === 'cancelled';
 
-  if (plan.status === 'resolved' && winner) {
+  // 취소와 삭제가 무엇을 남기고 무엇을 없애는지는 숫자로 말하는 편이 빠르다.
+  // 다만 후보가 아직 없으면 "후보 0개와 표 0개" 는 세지 않느니만 못하다.
+  const voteCount = options.reduce((sum, option) => sum + option.likes + option.dislikes, 0);
+  const stakes = options.length > 0 ? `후보 ${options.length}개와 표 ${voteCount}개` : null;
+
+  // 취소한 사람의 이름은 이미 들고 있는 멤버 목록에서 찾는다 — 이것 하나 때문에
+  // fetchPlanDetail 의 select 에 조인을 더할 일은 아니다.
+  // 탈퇴하면 cancelled_by 가 null 이 되고, 그때는 주체 없는 문구로 돌아간다.
+  const canceller = plan.cancelled_by
+    ? members?.find((member) => member.user_id === plan.cancelled_by)?.profile
+    : null;
+  const cancelledBy = canceller
+    ? { name: canceller.nickname, isMe: plan.cancelled_by === myId }
+    : null;
+
+  if (canManage && (plan.status === 'open' || plan.status === 'tie')) {
     menuActions.push({
-      label: '결과 공유하기',
-      onPress: () => {
-        void Share.share({
-          message: buildResultMessage({
-            groupName: group?.name,
-            winner,
-            meetAt: winner.starts_at ?? plan.meet_at,
-            memberCount: members?.length ?? 0,
-            groupId,
-            planId,
-          }),
-        }).catch(() => undefined);
+      label: '정하기 고치기',
+      icon: 'create-outline',
+      onPress: () =>
+        router.push({
+          pathname: '/group/[id]/plan/[planId]/edit',
+          params: { id: groupId, planId },
+        }),
+    });
+
+    // 빨간 글자를 일부러 벗겼다. 취소는 표를 하나도 건드리지 않고 다시 열 수도 있다 —
+    // 아래 「정하기 삭제」와 같은 색으로 두면 둘이 같은 무게로 읽힌다.
+    menuActions.push({
+      label: '정하기 취소',
+      icon: 'pause-circle-outline',
+      description: '투표만 멈춰요. 다시 열 수 있어요.',
+      onPress: () => void handleCancelPlan(),
+      confirm: {
+        title: '이 정하기를 취소할까요?',
+        description: stakes
+          ? `투표가 멈춰요. ${stakes}는 그대로 남고, 언제든 다시 열 수 있어요.`
+          : '투표가 멈춰요. 언제든 다시 열 수 있어요.',
+        confirmLabel: '취소하기',
       },
     });
   }
 
-  if (plan.status === 'no_winner' || plan.status === 'cancelled') {
+  if (canManage && isCancelled) {
+    menuActions.push({
+      label: '정하기 다시 열기',
+      icon: 'play-circle-outline',
+      description: '후보와 표를 그대로 두고 다시 투표해요.',
+      // 되돌리는 동작이라 확인을 붙이지 않는다. 잘못 눌러도 다시 취소하면 그만이다.
+      onPress: () => void handleReopen(),
+    });
+  }
+
+  // 공유는 확정 화면의 버튼으로 나갔다. 전화는 자주 쓰는 일이 아니라 여기 둔다.
+  if (isResolved && winner?.phone) {
+    menuActions.push({
+      label: '전화 걸기',
+      icon: 'call-outline',
+      onPress: () => void Linking.openURL(`tel:${winner.phone}`).catch(() => undefined),
+    });
+  }
+
+  // 다시 열 수 있는 사람에게는 이걸 안 보인다 — 「다시 열기」가 후보와 표를 그대로
+  // 살려 주는데 옆에 빈손으로 시작하는 길을 나란히 두면 무엇이 다른지 또 헷갈린다.
+  // 못 정한 것은 되살릴 게 없으므로 누구에게나 남는다.
+  if (plan.status === 'no_winner' || (isCancelled && !canManage)) {
     menuActions.push({
       label: '다시 만들기',
+      icon: 'add-circle-outline',
+      description: '새 정하기를 처음부터 시작해요.',
       onPress: () => router.push({ pathname: '/group/[id]/new-plan', params: { id: groupId } }),
     });
   }
 
+  // 삭제는 어느 상태에서든 된다. 다만 확정된 것을 지우면 캘린더 일정까지 사라지므로
+  // (events.plan_id on delete cascade) 그 경우만 문구를 다르게 쓴다.
+  // 이 화면에서 되돌릴 수 없는 동작은 이것 하나뿐이라, 빨간 글자도 이것 하나다.
+  if (canManage) {
+    menuActions.push({
+      label: '정하기 삭제',
+      icon: 'trash-outline',
+      description: '후보와 표까지 완전히 사라져요.',
+      destructive: true,
+      onPress: () => void handleDeletePlan(),
+      confirm: {
+        title: '이 정하기를 지울까요?',
+        description: isResolved
+          ? '정해진 약속과 캘린더 일정이 함께 사라져요. 되돌릴 수 없어요.'
+          : stakes
+            ? `${stakes}가 완전히 사라져요. 되돌릴 수 없어요.`
+            : '이 정하기가 완전히 사라져요. 되돌릴 수 없어요.',
+        confirmLabel: '지우기',
+      },
+    });
+  }
+
   return (
-    // 하단 플로팅 버튼이 홈 인디케이터를 침범하지 않게 bottom 을 넣는다.
-    <Screen edges={['left', 'right', 'bottom']}>
-      <Stack.Screen
-        options={{
-          title: plan.title,
-          headerRight:
-            menuActions.length === 0
-              ? undefined
-              : () => (
-                  <Pressable
-                    onPress={() => setMenuOpen(true)}
-                    hitSlop={12}
-                    accessibilityRole="button"
-                    accessibilityLabel="더보기"
-                    className="pr-1"
-                  >
-                    <Ionicons name="ellipsis-horizontal" size={20} color="#1F2430" />
-                  </Pressable>
-                ),
-        }}
+    <View className="flex-1 bg-surface-sunken">
+      <PlanHeader
+        plan={plan}
+        winner={winner}
+        optionCount={options.length}
+        tiedCount={tiedIds.size}
+        isOwner={isOwner ?? false}
+        cancelledBy={cancelledBy}
+        onBack={goBack}
+        onMenu={menuActions.length === 0 ? undefined : () => setMenuOpen(true)}
+        onCopiedAddress={() => setToast({ message: '주소를 복사했어요' })}
       />
 
-      <ScrollView contentContainerClassName="gap-3 pb-28 pt-2" showsVerticalScrollIndicator={false}>
-        <StatusBanner
-          plan={plan}
-          optionCount={options.length}
-          tiedCount={tiedIds.size}
-          isOwner={isOwner ?? false}
-        />
-
-        {options.length === 0 ? (
-          // 왜 후보가 없는 상태인지는 위 배너가 이미 말해 주므로 여기선 담백하게.
-          <EmptyState
-            emoji={isOpen ? '🍽️' : '🌱'}
-            title={isOpen ? '아직 후보가 없어요' : '후보가 없었어요'}
-            description={isOpen ? '먼저 하나 올려 볼까요?' : undefined}
-          />
-        ) : plan.status === 'resolved' ? (
-          <>
-            {winner ? (
-              <OptionCard option={winner} variant="winner" resolvedAt={plan.resolved_at} />
-            ) : null}
-            {others.length > 0 ? (
-              <>
-                <Text className="mt-2 text-sm font-bold text-ink-muted">다른 후보들</Text>
-                {others.map((option) => (
-                  <OptionCard key={option.id} option={option} variant="readonly" />
-                ))}
-              </>
-            ) : null}
-          </>
-        ) : (
-          <View className={`gap-3 ${plan.status === 'cancelled' ? 'opacity-45' : ''}`}>
-            {options.map((option) =>
-              pickMode ? (
-                <OptionPickCard
-                  key={option.id}
-                  option={option}
-                  selectable={tiedIds.has(option.id)}
-                  selected={picked === option.id}
-                  onSelect={() => setPicked(option.id)}
+      {/* 머리 위로 겹쳐 올라가는 본문 시트. 그룹 홈과 같은 골격이다. */}
+      <View className="-mt-3.5 flex-1 overflow-hidden rounded-t-3xl bg-surface-sunken">
+        <ScrollView
+          contentContainerClassName="gap-5 px-5 pt-[22px]"
+          // 마지막 카드가 하단 버튼에 가리지 않도록 버튼 자리(오프셋 + 높이 56)에 여백을 더한다.
+          contentContainerStyle={{ paddingBottom: bottomBar + 56 + 16 }}
+          showsVerticalScrollIndicator={false}
+        >
+          {isResolved ? (
+            <>
+              {meetAt ? (
+                <MeetAtCard
+                  meetAt={meetAt}
+                  onOpen={() =>
+                    router.push({
+                      pathname: '/(tabs)/calendar',
+                      // ISO 문자열을 잘라 쓰면 UTC 날짜가 나온다 — 새벽 약속이 하루 앞으로
+                      // 밀린다. 캘린더가 쓰는 것과 같은 dayKey 로 현지 날짜를 만든다.
+                      params: { date: dayKey(toDate(meetAt)) },
+                    })
+                  }
                 />
-              ) : (
-                <OptionCard
-                  key={option.id}
-                  option={option}
-                  variant={isOpen ? 'vote' : 'readonly'}
-                  tied={tiedIds.has(option.id)}
-                  canDelete={isOpen && option.created_by === myId}
-                  onVote={(value) => void handleVote(option.id, value)}
-                  onDelete={() => handleDelete(option.id)}
-                />
-              ),
-            )}
-          </View>
-        )}
+              ) : null}
 
-        {loading ? <Text className="py-2 text-center text-xs text-ink-subtle">갱신 중…</Text> : null}
-      </ScrollView>
+              {winner ? (
+                <View className="flex-row gap-2.5">
+                  {directionsUrl ? (
+                    <ActionTile
+                      icon="location-outline"
+                      label="길찾기"
+                      tone="accent"
+                      // 브라우저가 안 열려도 앱이 죽으면 안 된다.
+                      onPress={() =>
+                        void WebBrowser.openBrowserAsync(directionsUrl).catch(() => undefined)
+                      }
+                    />
+                  ) : null}
+                  <ActionTile
+                    icon="share-outline"
+                    label="공유하기"
+                    tone="brand"
+                    onPress={shareResult}
+                  />
+                </View>
+              ) : null}
+
+              <ResultBars
+                options={options}
+                winnerId={plan.confirmed_option_id}
+                closesAt={plan.closes_at}
+              />
+            </>
+          ) : options.length === 0 ? (
+            // 왜 후보가 없는 상태인지는 머리가 이미 말해 주므로 여기선 담백하게.
+            <EmptyState
+              emoji={isOpen ? '🍽️' : '🌱'}
+              title={isOpen ? '아직 후보가 없어요' : '후보가 없었어요'}
+              description={isOpen ? '먼저 하나 올려 볼까요?' : undefined}
+            />
+          ) : (
+            <View className={`gap-3 ${plan.status === 'cancelled' ? 'opacity-45' : ''}`}>
+              {options.map((option) =>
+                pickMode ? (
+                  <OptionPickCard
+                    key={option.id}
+                    option={option}
+                    selectable={tiedIds.has(option.id)}
+                    selected={picked === option.id}
+                    onSelect={() => setPicked(option.id)}
+                  />
+                ) : (
+                  <OptionCard
+                    key={option.id}
+                    option={option}
+                    variant={isOpen ? 'vote' : 'readonly'}
+                    tied={tiedIds.has(option.id)}
+                    // 올린 사람이 탈퇴하면 created_by 가 null 이 되어 등록자도
+                    // 방장도 못 지우는 후보가 남는다. 그때만 관리자에게 연다
+                    // (RLS 「options: 주인 없는 후보는 정하기 관리자가 정리」와 같은 조건).
+                    canDelete={
+                      isOpen &&
+                      (option.created_by === myId || (option.created_by === null && canManage))
+                    }
+                    onVote={(value) => void handleVote(option.id, value)}
+                    onDelete={() => handleDelete(option.id, option.created_by === null)}
+                  />
+                ),
+              )}
+            </View>
+          )}
+
+          {loading ? (
+            <Text className="py-2 text-center text-xs text-ink-subtle">갱신 중…</Text>
+          ) : null}
+        </ScrollView>
+      </View>
 
       {isOpen ? (
-        <View className="absolute bottom-6 left-5 right-5">
+        <View className="absolute left-5 right-5" style={{ bottom: bottomBar }}>
           <Button
             label="후보 올리기"
             size="lg"
@@ -293,7 +468,7 @@ export default function PlanDetailScreen() {
       ) : null}
 
       {pickMode ? (
-        <View className="absolute bottom-6 left-5 right-5">
+        <View className="absolute left-5 right-5" style={{ bottom: bottomBar }}>
           <Button
             label="이걸로 정할게요"
             size="lg"
@@ -307,132 +482,78 @@ export default function PlanDetailScreen() {
         </View>
       ) : null}
 
+      {/*
+        ⋯ 안에만 두면 취소해 놓고 되돌리는 길을 못 찾는다. 토스트는 5초면 사라지고,
+        그 뒤에 마음이 바뀌는 편이 오히려 흔하다. 두 번째 색(secondary)인 것은
+        되돌리기가 이 화면에서 권하는 일은 아니기 때문이다.
+
+        토스트에 「되돌리기」가 떠 있는 동안은 감춘다 — 같은 일을 하는 것 둘이
+        위아래로 겹쳐 서면 서로 다른 일처럼 보인다. 토스트가 사라지면서 이 버튼이
+        자리를 넘겨받는다.
+      */}
+      {isCancelled && canManage && !toast?.action ? (
+        <View className="absolute left-5 right-5" style={{ bottom: bottomBar }}>
+          <Button
+            label="다시 열기"
+            variant="secondary"
+            size="lg"
+            onPress={() => void handleReopen()}
+          />
+        </View>
+      ) : null}
+
+      {toast ? (
+        <Toast
+          message={toast.message}
+          action={toast.action}
+          // 되돌리기가 붙은 토스트는 버튼을 감추고 그 자리에 선다.
+          raised={isOpen || pickMode || (isCancelled && canManage && !toast.action)}
+        />
+      ) : null}
+
       <ActionSheet
         visible={menuOpen}
         onClose={() => setMenuOpen(false)}
         title={plan.title}
         items={menuActions}
       />
-    </Screen>
-  );
-}
-
-/** 상태마다 색·아이콘·문구가 다른 머리말 배너. */
-function StatusBanner({
-  plan,
-  optionCount,
-  tiedCount,
-  isOwner,
-}: {
-  plan: DecisionPlan;
-  optionCount: number;
-  tiedCount: number;
-  isOwner: boolean;
-}) {
-  const banner = describeBanner(plan, optionCount, tiedCount, isOwner);
-
-  return (
-    <View className={`flex-row items-start gap-3 rounded-2xl border px-5 py-3.5 ${banner.box}`}>
-      <Ionicons name={banner.icon} size={20} color={banner.iconColor} />
-      <View className="flex-1 gap-0.5">
-        <Text className={`text-[15px] font-bold ${banner.titleColor}`}>{banner.title}</Text>
-        <Text className="text-[13px] leading-5 text-ink-muted">{banner.description}</Text>
-      </View>
     </View>
   );
 }
 
-interface BannerSpec {
-  box: string;
+/**
+ * 확정 화면의 큰 액션 두 개.
+ *
+ * 공유만 코랄(primary)입니다 — 이 화면에서 유일한 코랄 면이라 다음에 할 일이 하나로 읽힙니다.
+ * 길찾기는 민트로, 확정을 나타내는 색 안에 머무릅니다.
+ */
+function ActionTile({
+  icon,
+  label,
+  tone,
+  onPress,
+}: {
   icon: keyof typeof Ionicons.glyphMap;
-  iconColor: string;
-  titleColor: string;
-  title: string;
-  description: string;
-}
+  label: string;
+  tone: 'accent' | 'brand';
+  onPress: () => void;
+}) {
+  const accent = tone === 'accent';
 
-function describeBanner(
-  plan: DecisionPlan,
-  optionCount: number,
-  tiedCount: number,
-  isOwner: boolean,
-): BannerSpec {
-  switch (plan.status) {
-    case 'open': {
-      const left = formatTimeLeftSentence(plan.closes_at);
-      const meeting = plan.meet_at ? ` · ${formatDateTime(plan.meet_at)}에 만나요` : '';
-
-      if (isClosingSoon(plan.closes_at)) {
-        return {
-          box: 'border-brand-200 bg-brand-100',
-          icon: 'alert-circle-outline',
-          iconColor: '#932E19',
-          titleColor: 'text-brand-800',
-          title: '곧 마감돼요!',
-          description: `${left}${meeting}`,
-        };
-      }
-      return {
-        box: 'border-brand-100 bg-brand-50',
-        icon: 'time-outline',
-        iconColor: '#B9351A',
-        titleColor: 'text-brand-700',
-        title: '투표 중',
-        description: `${left}${meeting}`,
-      };
-    }
-
-    case 'tie':
-      return {
-        box: 'border-brand-200 bg-brand-100',
-        icon: 'git-compare-outline',
-        iconColor: '#932E19',
-        titleColor: 'text-brand-800',
-        title: isOwner
-          ? '동점이에요. 방장님이 골라 주세요'
-          : '동점이에요. 방장님이 고르는 중이에요',
-        description: isOwner
-          ? `${tiedCount}개가 공동 1위예요. 동점인 후보 중에서만 고를 수 있어요.`
-          : `${tiedCount}개가 공동 1위예요. 방장만 고를 수 있어요.`,
-      };
-
-    case 'resolved':
-      return {
-        box: 'border-accent-300 bg-accent-100',
-        icon: 'checkmark-circle-outline',
-        iconColor: '#12876F',
-        titleColor: 'text-accent-700',
-        title: '정해졌어요',
-        description: plan.meet_at
-          ? `${formatDateTime(plan.meet_at)} · 캘린더에 넣어 뒀어요`
-          : '캘린더에 넣어 뒀어요',
-      };
-
-    case 'no_winner':
-      return {
-        box: 'border-surface-border bg-surface-sunken',
-        icon: 'help-circle-outline',
-        iconColor: '#9CA3AF',
-        titleColor: 'text-ink-muted',
-        title: '못 정했어요',
-        // 사유는 후보가 남아 있는지로 갈린다. DB 의 resolve_plan() 과 같은 갈림길.
-        description:
-          optionCount === 0
-            ? '후보가 하나도 없이 마감됐어요.'
-            : '확정 기준을 넘긴 후보가 없었어요.',
-      };
-
-    case 'cancelled':
-      return {
-        box: 'border-surface-border bg-surface-sunken',
-        icon: 'close-circle-outline',
-        iconColor: '#9CA3AF',
-        titleColor: 'text-ink-muted',
-        title: '취소됐어요',
-        // 취소한 사람을 저장하지 않으므로 주체 없이 쓴다.
-        description: '이 정하기는 취소됐어요.',
-      };
-  }
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      className={`h-[52px] flex-1 flex-row items-center justify-center gap-2 rounded-[14px] ${
+        accent ? 'bg-accent-100 active:opacity-70' : 'bg-brand-500 active:bg-brand-600'
+      }`}
+    >
+      <Ionicons name={icon} size={19} color={accent ? '#0E6B58' : '#FFFFFF'} />
+      <Text className={`text-[15px] font-semibold ${accent ? 'text-accent-800' : 'text-white'}`}>
+        {label}
+      </Text>
+    </Pressable>
+  );
 }
 
 /**
@@ -478,14 +599,13 @@ function buildResultMessage({
   return lines.join('\n');
 }
 
-type OptionVariant = 'vote' | 'readonly' | 'winner';
+type OptionVariant = 'vote' | 'readonly';
 
 function OptionCard({
   option,
   variant,
   tied = false,
   canDelete = false,
-  resolvedAt,
   onVote,
   onDelete,
 }: {
@@ -493,20 +613,16 @@ function OptionCard({
   variant: OptionVariant;
   tied?: boolean;
   canDelete?: boolean;
-  resolvedAt?: string | null;
   onVote?: (value: VoteValue) => void;
   onDelete?: () => void;
 }) {
-  const isWinner = variant === 'winner';
-
   return (
-    <Card highlighted={isWinner}>
+    <Card>
       <View className="gap-3">
         <View className="flex-row items-start gap-2">
           <View className="flex-1 gap-1">
             <View className="flex-row items-center gap-1.5">
               <Text className="flex-1 text-base font-bold text-ink">{option.title}</Text>
-              {isWinner ? <Badge label="최종" tone="accent" /> : null}
               {tied ? <Badge label="공동 1위" tone="warning" /> : null}
             </View>
 
@@ -522,44 +638,32 @@ function OptionCard({
                 {option.creator?.nickname ?? '누군가'}님이 올림
               </Text>
             </View>
-
-            {isWinner && resolvedAt ? (
-              <Text className="mt-1 text-xs text-accent-700">
-                {formatDateTime(resolvedAt)}에 정해졌어요
-              </Text>
-            ) : null}
           </View>
 
           {canDelete && onDelete ? (
             // 아이콘 17px 만으로는 최소 터치 영역 44px 에 못 미쳐 hitSlop 으로 채운다.
             <Pressable onPress={onDelete} hitSlop={14} accessibilityLabel="후보 지우기">
-              <Ionicons name="trash-outline" size={16} color="#9CA3AF" />
+              <Ionicons name="trash-outline" size={16} color="#898F9A" />
             </Pressable>
           ) : null}
         </View>
 
-        {isWinner ? (
-          <Text className="text-[13px] text-ink-muted">
-            좋아요 {option.likes} · 싫어요 {option.dislikes}
-          </Text>
-        ) : (
-          <View className="flex-row gap-2">
-            <VoteButton
-              kind="like"
-              count={option.likes}
-              active={option.myVote === 1}
-              disabled={variant !== 'vote'}
-              onPress={() => onVote?.(1)}
-            />
-            <VoteButton
-              kind="dislike"
-              count={option.dislikes}
-              active={option.myVote === -1}
-              disabled={variant !== 'vote'}
-              onPress={() => onVote?.(-1)}
-            />
-          </View>
-        )}
+        <View className="flex-row gap-2">
+          <VoteButton
+            kind="like"
+            count={option.likes}
+            active={option.myVote === 1}
+            disabled={variant !== 'vote'}
+            onPress={() => onVote?.(1)}
+          />
+          <VoteButton
+            kind="dislike"
+            count={option.dislikes}
+            active={option.myVote === -1}
+            disabled={variant !== 'vote'}
+            onPress={() => onVote?.(-1)}
+          />
+        </View>
       </View>
     </Card>
   );
@@ -591,7 +695,7 @@ function OptionPickCard({
         <Ionicons
           name={selected ? 'radio-button-on' : 'radio-button-off'}
           size={22}
-          color={selected ? '#F4603C' : '#9CA3AF'}
+          color={selected ? '#F4603C' : '#898F9A'}
         />
         <View className="flex-1 gap-1">
           <Text className="text-base font-bold text-ink">{option.title}</Text>
@@ -610,7 +714,7 @@ function OptionMeta({ option }: { option: PlanOptionWithStats }) {
   return (
     <>
       {option.road_address || option.address ? (
-        <Text className="text-xs text-ink-subtle" numberOfLines={1}>
+        <Text className="text-xs text-ink-muted" numberOfLines={1}>
           {option.road_address ?? option.address}
         </Text>
       ) : null}
@@ -649,7 +753,8 @@ function VoteButton({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={isLike ? '좋아요' : '싫어요'}
+      // 라벨을 주면 자식 Text(득표 수)가 낭독되지 않는다. 개수를 라벨에 넣는다.
+      accessibilityLabel={`${isLike ? '좋아요' : '싫어요'} ${count}표`}
       accessibilityState={{ selected: active, disabled }}
       className={`h-11 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border ${
         active ? activeClasses : 'border-surface-border bg-surface'
@@ -658,7 +763,7 @@ function VoteButton({
       <Ionicons
         name={isLike ? 'thumbs-up' : 'thumbs-down'}
         size={15}
-        color={active ? activeIcon : '#9CA3AF'}
+        color={active ? activeIcon : '#898F9A'}
       />
       <Text className={`text-sm font-semibold ${active ? activeText : 'text-ink-muted'}`}>
         {count}
