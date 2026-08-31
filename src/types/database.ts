@@ -653,7 +653,12 @@ export type PlanStatus = 'open' | 'resolved' | 'tie' | 'no_winner' | 'cancelled'
 export type VoteValue = 1 | -1;
 export type EventSource = 'manual' | 'decision';
 export type PushPlatform = 'ios' | 'android' | 'web';
-export type NotificationKind = 'new_option' | 'closing_soon' | 'resolved' | 'tie';
+export type NotificationKind =
+  | 'new_plan'
+  | 'new_option'
+  | 'closing_soon'
+  | 'resolved'
+  | 'tie';
 export type NotificationStatus = 'pending' | 'sent' | 'failed';
 
 // ── 자주 쓰는 별칭 ────────────────────────────────────────────

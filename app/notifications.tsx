@@ -187,6 +187,14 @@ function describeKind(item: NotificationItem): RowLook {
   }
 
   switch (item.kind) {
+    // 정하기가 열렸다는 신호. 「후보를 올려 주세요」가 본문이라 아이콘도 시작을 가리킨다.
+    case 'new_plan':
+      return {
+        box: 'bg-brand-100',
+        icon: 'sparkles-outline',
+        iconColor: '#B9351A',
+        groupColor: 'text-brand-700',
+      };
     case 'new_option':
       return { box: 'bg-brand-100', icon: 'add', iconColor: '#B9351A', groupColor: 'text-brand-700' };
     case 'closing_soon':
