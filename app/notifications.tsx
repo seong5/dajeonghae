@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EmptyState, Loading } from '@/components/ui';
 import { openNotificationTarget } from '@/hooks/useNotificationRouting';
+import { assertNever } from '@/lib/exhaustive';
 import { formatRelativePast } from '@/lib/format';
 import {
   selectUnreadCount,
@@ -218,5 +219,17 @@ function describeKind(item: NotificationItem): RowLook {
         iconColor: '#932E19',
         groupColor: 'text-brand-700',
       };
+
+    // 서버가 앱보다 먼저 종류를 늘릴 수 있다. 본문(item.body)은 서버가 준 문자열이라
+    // 종류를 몰라도 그대로 읽히고, 눌러서 이동도 된다 — 아이콘만 밋밋해진다.
+    default: {
+      assertNever(item.kind);
+      return {
+        box: 'bg-surface-sunken border border-surface-border',
+        icon: 'notifications-outline',
+        iconColor: '#898F9A',
+        groupColor: 'text-ink-muted',
+      };
+    }
   }
 }
