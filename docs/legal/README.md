@@ -79,7 +79,7 @@ Notion 공개 페이지는 이 파일을 붙여넣은 **게시본**입니다.
 | 수집 항목 전체 | `supabase/migrations/20260811054505_schema.sql` 의 테이블 컬럼 |
 | 카카오는 닉네임 · 이메일 · 프로필 사진(선택)만 | 카카오 콘솔의 **동의항목** 설정. 닉네임과 이메일이 필수, 사진이 선택입니다. **콘솔에서 동의항목을 바꾸면 `privacy.md` 1-1 표를 반드시 같이 고칠 것** |
 | 모임 멤버만 조회 가능 | `supabase/migrations/20260811054614_rls.sql` |
-| 알림은 3종 + 동점 안내 | `notification_queue.kind` 체크 제약 |
+| 알림은 4종 + 동점 안내 | `notification_queue.kind` 체크 제약. **종류를 늘리면 `terms.md` 제11조를 반드시 같이 고칠 것** — 이용자에게 약속한 목록입니다 |
 | 확정 규칙 3갈래 | `supabase/migrations/20260811054759_resolution.sql` |
 | 위치 · 광고 식별자 미수집 | `package.json` 에 `expo-location` · 분석 SDK 없음 |
 | 사진첩 · 카메라는 프로필 사진과 모임 대표 사진에만 | `app.json` 의 `expo-image-picker` 플러그인 문구 · `src/hooks/usePickImage.ts` (권한을 쓰는 유일한 곳). **용도를 하나 더 늘리면 `privacy.md` 2장을 반드시 같이 고칠 것** |

@@ -390,8 +390,19 @@ export const usePlanStore = create<PlanState>((set, get) => ({
           : Promise.resolve({ data: [], error: null } as const),
       ]);
 
-      if (planResult.error) throw new Error('정하기를 불러오지 못했어요');
-      if (optionsResult.error) throw new Error('후보를 불러오지 못했어요');
+      // 원본을 버리면 원인을 못 찾는다. 이 화면은 푸시를 눌러 바로 들어오는 자리라
+      // 세션이 막 복원된 직후에 조회가 나가고, 그때 나는 실패는 코드로만 갈린다 —
+      // PGRST116(권한 없음/0행) · PGRST303(시계 어긋남) · 42501(정책). 다른 스토어와 같은 형식.
+      if (planResult.error) {
+        const { code, message, hint } = planResult.error;
+        console.warn('정하기를 불러오지 못했어요', code, message, hint);
+        throw new Error('정하기를 불러오지 못했어요');
+      }
+      if (optionsResult.error) {
+        const { code, message, hint } = optionsResult.error;
+        console.warn('후보를 불러오지 못했어요', code, message, hint);
+        throw new Error('후보를 불러오지 못했어요');
+      }
 
       const countsByOption = new Map(
         (countsResult.data ?? []).map((row) => [row.option_id, row]),

@@ -606,6 +606,11 @@ export type Database = {
         Args: { p_option_id: string; p_value: number };
         Returns: undefined;
       };
+      /** 이 기기의 푸시 토큰을 호출자 소유로 가져온다. RLS 로는 주인을 못 바꾼다. */
+      claim_push_token: {
+        Args: { p_token: string; p_platform: string };
+        Returns: undefined;
+      };
       find_event_conflicts: {
         Args: {
           p_starts_at: string;
@@ -648,7 +653,12 @@ export type PlanStatus = 'open' | 'resolved' | 'tie' | 'no_winner' | 'cancelled'
 export type VoteValue = 1 | -1;
 export type EventSource = 'manual' | 'decision';
 export type PushPlatform = 'ios' | 'android' | 'web';
-export type NotificationKind = 'new_option' | 'closing_soon' | 'resolved' | 'tie';
+export type NotificationKind =
+  | 'new_plan'
+  | 'new_option'
+  | 'closing_soon'
+  | 'resolved'
+  | 'tie';
 export type NotificationStatus = 'pending' | 'sent' | 'failed';
 
 // ── 자주 쓰는 별칭 ────────────────────────────────────────────

@@ -86,14 +86,40 @@ async function registerPushToken(): Promise<void> {
   const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
 
   // 같은 기기에서 다시 로그인하면 토큰 주인만 바뀌면 된다.
-  const { error } = await supabase
-    .from('push_tokens')
-    .upsert(
-      { token: token.data, user_id: userId, platform, updated_at: new Date().toISOString() },
-      { onConflict: 'token' },
-    );
+  //
+  // 테이블에 직접 upsert 하면 안 된다. onConflict 가 INSERT … ON CONFLICT DO UPDATE 로
+  // 풀리는데, 「본인 것만 갱신」 정책의 using 이 **기존 행**(옛 주인)을 검사해 항상 막힌다.
+  // 그러면 토큰이 옛 주인에게 남아 그 사람 앞으로 온 알림이 이 기기로 온다.
+  // claim_push_token 이 그 재할당만 담당한다 (…_claim_push_token.sql).
+  const { error } = await supabase.rpc('claim_push_token', {
+    p_token: token.data,
+    p_platform: platform,
+  });
 
-  if (error) console.warn('푸시 토큰을 저장하지 못했어요', error.message);
+  if (error) console.warn('푸시 토큰을 저장하지 못했어요', error.code, error.message);
+}
+
+/**
+ * 로그아웃하기 **전에** 이 기기의 토큰을 지운다.
+ *
+ * 두 가지를 한 번에 해결한다. 로그아웃한 기기로 알림이 계속 가지 않고, 다음 로그인이
+ * 남의 행과 충돌하지 않는다(INSERT 경로로 깨끗이 들어간다). 세션이 살아 있을 때만
+ * 지울 수 있으므로 signOut 뒤가 아니라 앞에서 불러야 한다 — 「본인 것만 삭제」 정책.
+ *
+ * claim_push_token 이 있어서 이게 없어도 결국은 복구되지만, 강제 종료처럼 여기를 못
+ * 거치는 경로가 있을 뿐이지 **정상 경로에서는 흔적을 남기지 않는 게 맞다.**
+ */
+export async function unregisterPushToken(): Promise<void> {
+  if (!env.isConfigured) return;
+  if (!describePushAvailability().available) return;
+
+  const projectId = getProjectId();
+  if (!projectId) return;
+
+  const token = await Notifications.getExpoPushTokenAsync({ projectId });
+  const { error } = await supabase.from('push_tokens').delete().eq('token', token.data);
+
+  if (error) console.warn('푸시 토큰을 지우지 못했어요', error.code, error.message);
 }
 
 /** 로그인한 뒤에 호출. 조건이 안 되면 아무것도 하지 않는다. */
