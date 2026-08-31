@@ -7,6 +7,7 @@
 
 - 이름 뜻: **다정하다**(따뜻한 관계) + **다(모두) 정해**(함께 결정)
 - 개발 진행 상황은 [PROGRESS.md](./PROGRESS.md), 코드 규칙은 [AGENTS.md](./AGENTS.md) 를 봐 주세요.
+- 스토어에 올리는 절차는 [docs/release-ios.md](./docs/release-ios.md) 에 따로 정리해 두었습니다.
 
 ---
 
@@ -138,9 +139,8 @@ supabase gen types typescript --linked > src/types/database.ts
 
 ### 3-1. 카카오 로그인
 
-앱의 카카오 버튼은 **이미 살아 있습니다** (`app/(auth)/login.tsx:66`).
-"준비 중" 으로 꺼져 있는 것은 Apple 로그인 쪽입니다. 지금 카카오 버튼을 누르면
-아래 프로바이더 설정이 없어 실패하므로, 이 절차를 마쳐야 실제로 로그인됩니다.
+> ✅ **연동은 끝났고 실기기에서 로그인됩니다** (2026-08-29 확인).
+> 아래는 **처음 연결할 때의 절차**이자 막혔을 때 되짚을 기록입니다.
 
 > ✅ **WebCrypto 폴리필은 들어갔습니다** — `src/lib/webcrypto.ts`.
 > Hermes 에는 `crypto.subtle` 이 없어 PKCE code challenge 가 `s256` 이 아니라
@@ -214,6 +214,43 @@ supabase gen types typescript --linked > src/types/database.ts
 | `requested path is invalid` | Supabase Redirect URLs 누락 (8번) |
 | 앱에 "Kakao 프로바이더를 켜 주세요" | 7번 미완 (`src/stores/authStore.ts:332`) |
 | 로그인은 됐는데 닉네임이 `친구` | 동의항목에서 `profile_nickname` 이 필수가 아님 (6번) |
+
+### 3-2. Apple 로그인 (iOS 필수)
+
+> **왜 필요한가**: App Store 심사 지침 **4.8** 은 제3자 소셜 로그인(카카오)을 제공하는
+> 앱에 Sign in with Apple 을 **함께** 제공하도록 요구합니다. 없으면 반려됩니다.
+> 안드로이드에는 해당하지 않아 앱이 버튼을 그리지 않습니다.
+
+**카카오와 달리 네이티브 시트를 씁니다.** 브라우저를 거치지 않으므로
+**Redirect URLs 에 아무것도 추가하지 않습니다.**
+
+| # | 값 | 넣는 곳 |
+| --- | --- | --- |
+| 1 | `com.dajeonghae.app` (번들 ID) | Supabase → Authentication → Providers → Apple → **Client IDs** |
+
+1. **Apple Developer** → Certificates, Identifiers & Profiles → Identifiers →
+   App ID `com.dajeonghae.app` → **Sign in with Apple** 체크.
+   EAS 자격증명 설정이 자동으로 켜 주기도 하지만 확인하세요.
+2. **Supabase → Authentication → Providers → Apple** 을 켜고 **Client IDs** 에
+   번들 ID 를 넣습니다.
+
+> ⚠️ **Services ID · Team ID · Key ID · 비밀키(.p8)는 필요 없습니다.**
+> 그건 **웹 OAuth** 용이고 우리는 네이티브 시트(`signInWithIdToken`)만 씁니다.
+> 이 넷을 만들려다 막히는 경우가 많은데, 애초에 쓰지 않습니다.
+
+3. `app.json` 은 이미 준비돼 있습니다 — `ios.usesAppleSignIn: true` 와
+   `plugins` 의 `expo-apple-authentication`.
+   **엔타이틀먼트가 네이티브 설정이라 `npm run ios` 로 다시 빌드해야 반영됩니다.**
+
+#### 막혔을 때
+
+| 증상 | 원인 |
+| --- | --- |
+| `Unsupported provider` | 2번 미완 — Apple 프로바이더가 꺼져 있음 |
+| `Invalid client` / 토큰 거부 | Client IDs 에 번들 ID 가 없음 (2번) |
+| 버튼이 안 보임 | 안드로이드이거나 iOS 13 미만. 의도된 동작입니다 |
+| 이름이 「친구」로 들어옴 | 애플은 이름을 **최초 승인 때 한 번만** 줍니다. 다시 받으려면 iPhone 설정 → Apple ID → 암호 및 보안 → 「Apple ID를 사용 중인 앱」 → 다정해 → **사용 중단** 후 재로그인 |
+| 시트·Face ID 까지 성공한 뒤 「가입을 완료할 수 없습니다」 | **1번을 켠 직후라면 애플 인증 서버 전파를 기다리는 중입니다.** 설정을 뒤지지 말고 **하루 두고 다시** 해 보세요. 실제로 두 시간 뒤엔 실패, 다음 날엔 아무것도 안 바꾸고 성공했습니다 (`TROUBLESHOOTING.md`) |
 
 ### 4. Edge Function 배포
 

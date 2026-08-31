@@ -330,3 +330,230 @@ create policy "plans: 생성자 또는 방장만 수정"
 | 쓰기 1회 증가 | 투표할 때마다 `decision_plans` 행도 갱신된다. 동시 접속자가 많으면 그 행이 경합 지점이 되지만 2~20명 규모에선 의미 없다 |
 | `updated_at` 의미 희석 | "투표가 마지막으로 수정된 시각" → "누가 뭐라도 건드린 시각". 지금 이 컬럼을 읽는 앱 코드는 없다 |
 | cascade 시 트리거 다발 | 모임·정하기를 지우면 딸린 후보·투표마다 트리거가 돈다. 부모가 먼저 사라졌으면 update 가 0행이라 무해하다 |
+
+---
+
+## Apple 로그인이 인증까지 성공한 뒤 애플에게 거절당하는 문제 (해결)
+
+> **원인은 「애플 인증 서버 전파」였습니다** — 아래 §4 의 남은 후보 1번.
+> 8-28 에 App ID 의 capability 를 켠 뒤 **아무것도 바꾸지 않았는데 다음 날 성공**했습니다.
+> 원격 `auth.identities` 의 apple 행이 `2026-08-29 05:39:40+00` 에 생긴 것이 첫 성공 시각입니다.
+>
+> **그래서 §3 「제거된 후보」는 전부 정말로 무관했습니다.** 표를 그대로 남겨 둡니다 —
+> 같은 증상을 만난 사람이 같은 곳을 다시 파지 않게 하는 것이 이 절의 값입니다.
+> **고칠 게 없는데 두 시간을 파는 것이 이 버그의 진짜 비용이고, 처방은 「하루 기다린다」입니다.**
+
+### 1. 증상
+
+로그인 화면 → 「Apple로 계속하기」 → 시트 정상 표시 → 이메일 공유 선택 → 계속 →
+**Face ID 성공** → 시트 안에서 **"가입을 완료할 수 없습니다"**.
+
+```
+WARN [apple] signInAsync 실패 ERR_REQUEST_CANCELED
+     RequestCanceledException: The user canceled the authorization attempt
+     (at ExpoAppleAuthentication/AppleAuthenticationExceptions.swift:63)
+```
+
+### 2. 첫 번째 함정 — 애플은 서버 실패를 「취소」로 보고한다
+
+취소한 적이 없는데 `ERR_REQUEST_CANCELED` 가 옵니다. **Sign in with Apple 이
+애플 서버 쪽에서 실패하면 iOS 가 이 코드로 돌려주는 알려진 동작**입니다.
+
+그런데 `signInWithApple` 은 취소를 조용히 넘기게 돼 있었습니다(카카오
+`access_denied` 와 같은 처리).
+
+```ts
+if (failure.code === 'ERR_REQUEST_CANCELED') return;   // ← 실패도 여기로 빠졌다
+```
+
+그래서 **화면에 아무 문구도 안 뜨고**, "버튼을 눌렀는데 아무 일도 안 일어남" 으로만
+보였습니다. 원인을 찾는 데 이게 가장 오래 걸렸습니다.
+
+> **판단 필요**: 이 동작을 유지할지. 애플이 진짜 취소와 서버 실패를 같은 코드로
+> 보내므로 구분할 방법이 없습니다. 조용히 넘기면 진짜 장애가 사용자에게 안 보이고,
+> 문구를 띄우면 정상적인 취소에도 에러가 뜹니다.
+
+### 3. 제거된 후보 — **다시 확인하지 마세요**
+
+전부 증거와 함께 확인했습니다.
+
+| 후보 | 판정 | 근거 |
+| --- | --- | --- |
+| 엔타이틀먼트 누락 | ❌ 아님 | **설치된 서명 바이너리**에 `com.apple.developer.applesignin = ['Default']` (`codesign -d --entitlements`) |
+| 번들 ID 불일치 | ❌ 아님 | `CFBundleIdentifier = com.dajeonghae.app`, `application-identifier = M5W68K8GMP.com.dajeonghae.app` |
+| 프로비저닝 프로파일 | ❌ 아님 | `iOS Team Provisioning Profile: com.dajeonghae.app` 안에 `applesignin` 포함 (plist 파싱) |
+| App ID capability 미설정 | ❌ 아님 | 포털에서 Sign in with Apple 체크 + **Enable as a primary App ID** 확인 |
+| Supabase 프로바이더 꺼짐 | ❌ 아님 | `GET /auth/v1/settings` → `"apple": true` |
+| Apple ID 2단계 인증 | ❌ 아님 | Developer Program 가입 요건이라 필연적으로 켜져 있음 |
+| 기기 개발자 모드 | ❌ 아님 | 켠 뒤 빌드·설치·실행 정상 |
+| **nonce** | ❌ 아님 | 해시를 애플에 · 원본을 Supabase 에 주는 Firebase 방식을 썼다가 **양쪽에서 제거**했으나 **결과 동일**. 현재 코드는 Supabase 공식 예제와 같은 형태(nonce 없음) |
+| 기기 재시동 | ❌ 아님 | 해봤으나 동일 |
+
+### 4. 원인 — 애플 인증 서버 전파 (확정)
+
+1. ✅ **애플 인증 서버 전파** — **이것이었습니다.** App ID 에 capability 를 켠 지 두 시간
+   남짓이었고, 증상(시트 정상 · 인증 정상 · **마지막에만** 거절)이 이 모습과 정확히
+   맞았습니다. 코드도 콘솔도 더 건드리지 않은 채 다음 날 성공했습니다.
+   **전파에 얼마나 걸리는지는 애플이 공표하지 않습니다.** 이 사례는 하루 안쪽이었습니다.
+2. ~~**Apple ID 계정 쪽**~~ — 갈라볼 필요가 없어졌습니다. 계정을 하나 더 만들지 마세요.
+3. ~~**Xcode 의 capability 목록**~~ — Expo config 플러그인이 `app.entitlements` 에 직접
+   써넣어서 Xcode 의 Signing & Capabilities 에는 행이 안 보이는데, **그 상태 그대로
+   성공**했습니다. `+ Capability` 로 명시 추가할 필요 없습니다.
+
+> **다음에 이 증상을 만나면**: §3 을 한 번 훑어 설정이 맞는지만 확인하고, 맞으면
+> **더 파지 말고 하루 두고 다시 해 보세요.** 그 사이에 설정을 이리저리 바꾸면
+> 무엇이 풀었는지 알 수 없게 되고, 멀쩡한 설정을 망가뜨릴 위험만 집니다.
+
+### 5. 곁다리로 배운 것 (환경 함정 셋)
+
+이번에 실제로 시간을 잡아먹은 것들입니다.
+
+1. **`ios/` 가 이미 있으면 `expo run:ios` 가 prebuild 를 건너뜁니다.**
+   `app.json` 에 `usesAppleSignIn` 과 플러그인을 넣어도 네이티브에 반영되지 않습니다.
+   네이티브 모듈은 autolinking 으로 들어가 로그는 찍히는데 **엔타이틀먼트만 빠져서**
+   `AKAuthenticationError -7026` / `AuthorizationError 1000` 이 납니다.
+   → `npx expo prebuild -p ios --clean` (이 저장소는 `ios/` 가 gitignore 라 안전)
+2. **Xcode 에 Apple 계정을 추가해도 인증서는 안 생깁니다.**
+   `security find-identity -v -p codesigning` 가 0개면 `run:ios` 가
+   `No code signing certificates are available` 로 멈춥니다.
+   Signing & Capabilities 에서 자동 서명을 켜면 인증서·기기 등록·프로파일이 한 번에 만들어집니다.
+3. **`xcrun xctrace list devices` 의 `== Devices ==` 첫 줄은 호스트 맥입니다.**
+   맥 이름을 연결된 아이폰으로 착각하기 쉽습니다 (`scutil --get ComputerName` 으로 확인).
+4. **iOS 16+ 는 기기에서 개발자 모드를 켜야 합니다** —
+   설정 → 개인정보 보호 및 보안 → 개발자 모드 → 켜기 → 재시동.
+   안 켜면 `Timed out waiting for all destinations…` 로 끝납니다.
+
+### 6. 진단용 코드 — 되돌렸습니다 (2026-08-31)
+
+`src/stores/authStore.ts` 의 `signInWithApple` 이 진단하는 동안 **에러 코드를 화면에
+그대로 노출**하고 있었습니다. 사용자에게 보일 문구가 아니라 `TODO(진단용)` 으로
+표시해 뒀던 것이고, 원인이 풀렸으므로 셋 다 원래 문구로 되돌렸습니다.
+
+| 진단용 (지웠음) | 지금 |
+| --- | --- |
+| `` `[애플] ${code} / ${message}` `` | `'Apple 로그인을 마치지 못했어요. 잠시 후 다시 시도해 주세요.'` |
+| `` `[수파베이스] ${status} / ${code} / ${message}` `` | `describeAuthError(error.message, 'Apple')` |
+| `'[애플] identityToken 이 비어 있음'` | `'로그인 정보를 받지 못했어요. 다시 시도해 주세요.'` |
+
+`console.warn` 두 줄은 **남겼습니다** — 릴리스 빌드에서는
+`babel-plugin-transform-remove-console` 이 지우고, 개발 중에는 §2 의 함정(애플이 서버
+실패를 「취소」로 보고한다) 때문에 이것이 유일한 단서입니다.
+
+### 7. 검증 결과 (2026-08-31, 실기기)
+
+**닉네임에 실제 이름이 들어옵니다 — `adoptAppleName()` 정상.** 애플은 이름을 **최초
+승인 때 한 번만** 주고 ID 토큰에는 이름 클레임이 아예 없어, 그 한 번을 놓치면
+**애플 가입자가 전원 「친구」**가 되는 자리였습니다.
+
+원격에서 확인한 것:
+
+| 확인 | 결과 |
+| --- | --- |
+| Apple identity 에 이름 클레임 | **없음** (`identity_data` 에 `name`·`full_name` 둘 다 부재) — 문서대로 |
+| 그런데 `profiles.nickname` | 실제 이름. 폴백 `'친구'` 가 **아님** → `adoptAppleName()` 이 채운 것 |
+
+다시 보려면: iPhone 설정 → Apple 계정 → 로그인 및 보안 → 「Apple로 로그인」 →
+다정해 → **사용 중단** 후 재로그인.
+
+### 8. 곁다리로 알게 된 것 — Apple 과 카카오가 한 계정으로 합쳐집니다
+
+같은 사람이 Apple 로 가입한 뒤(05:39:40) 카카오로 로그인하자(05:42:57)
+**새 계정이 생기지 않고 같은 `user_id` 에 identity 만 붙었습니다.** 이메일이 같고
+그 이메일이 확인된 상태면 Supabase 가 자동으로 묶습니다.
+
+**반대 경우를 알고 있어야 합니다.** Apple 시트에서 「이메일 가리기」를 고르면
+`@privaterelay.appleid.com` 주소가 오므로 카카오 이메일과 달라지고, **같은 사람이
+두 계정을 갖게 됩니다.** 모임·투표·일정이 갈라져 보이지만 버그가 아니라 이 동작의
+결과입니다. 문의가 들어오면 여기를 먼저 보세요.
+
+---
+
+## 시뮬레이터에서 애플 로그인 시트가 뜨자마자 1000 으로 끝나는 문제
+
+| | |
+| --- | --- |
+| 발견 | 2026-08-29 · 시뮬레이터(iPhone 17 Pro · iOS 26.0)에서 로그인 화면을 만지다 |
+| 심각도 | 하 — 앱 버그가 아니라 **검증 환경**의 문제. 실기기에는 없다 |
+| 고친 곳 | 없음 (코드 문제가 아님) |
+| 상태 | 원인 규명 — 시뮬레이터에 Apple 계정 미로그인 |
+
+### 1. 증상
+
+```
+[ExpoModulesCore] 🟠 Apple authorization failed: 작업을 완료할 수 없습니다.
+(com.apple.AuthenticationServices.AuthorizationError 오류 1000.)
+```
+
+`signInAsync` 가 던지므로 (`src/stores/authStore.ts:200`) **Supabase 까지 가지도 않습니다.**
+Client IDs 설정 문제라면 그다음 단계인 `signInWithIdToken` 에서 `Invalid client` 가 났을 겁니다.
+
+`ASAuthorizationError` 코드표 — 1000 `unknown` · 1001 `canceled` · 1002 `invalidResponse` ·
+1003 `notHandled` · 1004 `failed` · 1005 `notInteractive`.
+**1000 은 애플이 원인을 특정하지 못했을 때 쓰는 포괄값**이라 코드 자체에는 정보가 없습니다.
+
+### 2. ⚠️ 엔타이틀먼트 누락이 아닙니다 — 헛짚기 쉬운 곳
+
+「1000 → 엔타이틀먼트 누락」은 아래 「Apple 로그인이 인증까지 성공한 뒤…」 항목의
+**5-1** 에 실제로 있었던 사례라 제일 먼저 의심하게 됩니다. 그래서 이번에도 그렇게 짚었는데
+**틀렸습니다.** 확인 방법이 함정이었습니다.
+
+```
+$ codesign -d --entitlements - --xml Debug-iphonesimulator/app.app
+<plist><dict></dict></plist>          ← 비어 있다! …가 아니라, 여기 있을 리가 없다
+```
+
+시뮬레이터 빌드는 애드혹 서명(`Signature=adhoc` · `TeamIdentifier=not set`)이라 실제
+엔타이틀먼트가 서명 슬롯에 안 들어갑니다. 대신 Xcode 가 **`-Simulated.xcent`** 라는 별도
+블롭을 만들어 바이너리에 심고, 시뮬레이터는 그걸로 판정합니다.
+
+```
+$ plutil -p …/app.build/app.app.xcent              → {}            (서명용 · 비어 있는 게 정상)
+$ plutil -p …/app.build/app.app-Simulated.xcent    → application-identifier = M5W68K8GMP.com.dajeonghae.app
+                                                      aps-environment       = development
+                                                      com.apple.developer.applesignin = [Default]
+$ strings -a Debug-iphonesimulator/app.app/app | grep -c com.apple.developer.applesignin
+2                                                  (plist + DER, 바이너리에 실제로 박혀 있음)
+```
+
+→ **엔타이틀먼트는 시뮬레이터 빌드에도 멀쩡히 들어 있습니다.**
+`codesign -d --entitlements` 의 빈 결과로 판단하지 마세요. 시뮬레이터에서는
+`*-Simulated.xcent` 를 보거나 바이너리를 `strings` 로 훑어야 합니다.
+
+### 3. 원인 — 시뮬레이터에 Apple 계정이 로그인돼 있지 않다
+
+부팅된 시뮬레이터의 계정 DB 를 직접 열어 확인했습니다.
+
+```
+$ sqlite3 ~/Library/Developer/CoreSimulator/Devices/85D057B9-…/data/Library/Accounts/Accounts3.sqlite \
+    "select a.ZUSERNAME, t.ZIDENTIFIER from ZACCOUNT a join ZACCOUNTTYPE t on a.ZACCOUNTTYPE=t.Z_PK;"
+
+local              | com.apple.account.iTunesStore
+                   | com.apple.account.HolidayCalendar
+local              | com.apple.account.iTunesStore.sandbox
+greenbi0852@naver.com | com.apple.account.IdentityServices
+```
+
+**`com.apple.account.AppleAccount`(iCloud) 도 `com.apple.account.AppleID` 도 없습니다.**
+남아 있는 넷은 시뮬레이터가 기본으로 만드는 로컬 자리표시자와 Messages 계정뿐입니다.
+
+`ASAuthorizationAppleIDProvider` 는 기기에 로그인된 Apple 계정을 전제로 합니다. 계정이 없으면
+띄울 자격증명이 없는데, 애플은 이 상황에 전용 코드를 주지 않고 **1000 으로 뭉뚱그립니다.**
+「시트는 떴는데 즉시 실패」가 이 모습입니다.
+
+### 4. 그래서 무엇을 하면 되나
+
+**실기기에서 검증하세요.** 8/28 기기 빌드(`Debug-iphoneos`)는 바이너리 엔타이틀먼트와
+`embedded.mobileprovision` **양쪽 모두** `com.apple.developer.applesignin` 을 갖고 있습니다.
+기기(`떵오` · iPhone 14 Pro)도 페어링돼 있습니다.
+
+시뮬레이터를 굳이 쓴다면 **설정 → Apple 계정 → 로그인**을 먼저 해야 합니다. 다만 로그인해도
+1000 이 계속 나는 사례가 흔해서, **애플 로그인은 시뮬레이터를 신뢰할 만한 검증 수단으로 보지
+마세요.** 카카오 로그인은 웹 브라우저 경유라 시뮬레이터에서 멀쩡히 되므로, 이 차이를
+「애플만 깨졌다」로 오해하기 쉽습니다.
+
+### 5. 남는 질문
+
+이 항목은 **시트 단계**의 실패입니다. 아래 「Apple 로그인이 인증까지 성공한 뒤 애플에게
+거절당하는 문제」는 시트를 통과한 뒤 **마지막에** 거절당하는 별개 증상이고 **아직 미해결**입니다.
+실기기로 옮겨 가면 1000 대신 그쪽 증상을 만날 가능성이 있으니, 그 항목의 **4. 남은 후보**부터
+읽고 시작하세요.

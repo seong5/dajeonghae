@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LoginHero, SocialButton } from '@/features/auth';
+import { KakaoLoginButton, LoginHero } from '@/features/auth';
 import { PRIVACY_URL, TERMS_URL, openLegal } from '@/lib/legal';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -31,9 +32,34 @@ export default function LoginScreen() {
   const insets = useSafeAreaInsets();
 
   const signInWithKakao = useAuthStore((state) => state.signInWithKakao);
+  const signInWithApple = useAuthStore((state) => state.signInWithApple);
   const signingIn = useAuthStore((state) => state.signingIn);
 
   const [error, setError] = useState<string | null>(null);
+
+  // iOS 13+ 에서만 뜹니다. 안드로이드에는 아예 그리지 않습니다 — App Store 4.8 은
+  // iOS 요구사항이고, 눌러도 안 되는 버튼을 두는 쪽이 더 나쁩니다.
+  const [appleReady, setAppleReady] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    let cancelled = false;
+    void AppleAuthentication.isAvailableAsync().then((ok) => {
+      if (!cancelled) setAppleReady(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleApple = async () => {
+    setError(null);
+    try {
+      await signInWithApple();
+      // 취소는 조용히 돌아옵니다 (authStore 의 ERR_REQUEST_CANCELED 처리).
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '로그인에 실패했어요');
+    }
+  };
 
   const handleKakao = async () => {
     setError(null);
@@ -63,16 +89,33 @@ export default function LoginScreen() {
           </View>
         ) : null}
 
-        <SocialButton
-          provider="kakao"
-          label="카카오로 시작하기"
-          loading={signingIn}
-          onPress={() => void handleKakao()}
-        />
+        <KakaoLoginButton loading={signingIn} onPress={() => void handleKakao()} />
 
-        {/* Apple 로그인은 아직 경로가 없습니다. iOS 에 카카오를 열고 스토어에 올리는
-            시점에 App Store 4.8 상 필수가 되므로 자리만 남겨 둡니다. */}
-        <SocialButton provider="apple" label="Apple로 시작하기 (준비 중)" disabled />
+        {/* 애플이 제공하는 버튼을 그대로 씁니다. 임의 디자인 버튼은 심사에서 걸리고,
+            라벨·서체·로고 여백·현지화를 OS 가 알아서 그립니다
+            (한국어 기기에서 「Apple로 계속하기」). 폰트 크기는 prop 이 없습니다 —
+            높이에서 파생되므로 style 의 height 로만 움직입니다.
+
+            ⚠️ 높이 56 을 낮추지 마세요. HIG 가 "no smaller than other sign-in buttons"
+            를 요구해서, 카카오 버튼(h-14 = 56)보다 작아지면 위반입니다. 줄이려면 둘 다.
+            radius 12 는 카카오 가이드 본문의 문구값("컨테이너 박스의 radius는 12 픽셀")에
+            맞춘 것입니다. 애플은 반경을 지정하지 않고 "Adjust the corner radius to match the
+            appearance of other buttons in your app" 이라 자유로운데, 나란히 붙은 두 버튼의
+            모서리가 다르면 눈에 띄므로 카카오 쪽에 맞춥니다. 카카오 버튼과 같은 값을
+            유지하세요 — 한쪽만 바꾸면 어긋나 보입니다 (KakaoLoginButton.tsx 주석 참고).
+
+            네이티브 뷰라 너비를 명시합니다. 로딩 prop 이 없어서 진행 중에는 감싸서 막습니다. */}
+        {appleReady ? (
+          <View pointerEvents={signingIn ? 'none' : 'auto'} className={signingIn ? 'opacity-40' : ''}>
+            <AppleAuthentication.AppleAuthenticationButton
+              buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+              cornerRadius={12}
+              style={{ width: '100%', height: 56 }}
+              onPress={() => void handleApple()}
+            />
+          </View>
+        ) : null}
 
         <Pressable
           onPress={() => router.push('/email')}

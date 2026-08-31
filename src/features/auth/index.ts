@@ -1,2 +1,2 @@
+export { KakaoLoginButton } from './KakaoLoginButton';
 export { LoginHero } from './LoginHero';
-export { SocialButton } from './SocialButton';

@@ -1,3 +1,4 @@
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { create } from 'zustand';
@@ -15,6 +16,12 @@ import type { Profile } from '@/types/database';
 // 카카오 네이티브 SDK 대신 Supabase 의 Kakao OAuth + 웹브라우저를 씁니다.
 // 네이티브 모듈이 필요 없어 Expo Go 에서도 로그인 흐름을 시험해 볼 수 있습니다.
 // ============================================================
+
+/**
+ * handle_new_user() 가 이름을 못 찾았을 때 넣는 값. 그 마이그레이션과 짝이라
+ * 한쪽만 고치면 애플 이름 채우기가 조용히 멈춘다.
+ */
+const NICKNAME_FALLBACK = '친구';
 
 /** OAuth 콜백이 돌아올 딥링크 주소. Supabase 대시보드에도 이 값을 등록해야 합니다. */
 export function getAuthRedirectUri(): string {
@@ -34,6 +41,8 @@ interface AuthState {
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (email: string, password: string, nickname: string) => Promise<void>;
   signInWithKakao: () => Promise<void>;
+  /** iOS 전용. App Store 4.8 이 카카오와 함께 제공하도록 요구한다. */
+  signInWithApple: () => Promise<void>;
   signOut: () => Promise<void>;
   /** 회원 탈퇴. 되돌릴 수 없고, 끝나면 자동으로 로그아웃된다. */
   deleteAccount: () => Promise<void>;
@@ -150,7 +159,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (error) throw new Error(describeAuthError(error.message));
       if (!data.url) throw new Error('카카오 로그인 주소를 받지 못했어요.');
 
-      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+      // preferEphemeralSession 은 SSO 를 끄려는 게 아니라 **iOS 시스템 경고를 없애려는 것**이다.
+      //
+      // 끄면 ASWebAuthenticationSession 이 카카오 페이지에 닿기 전에 이런 창을 하나 끼워 넣는다:
+      //   「"app"이(가) "fwpracsbeavqglzqlzvw.supabase.co"을(를) 사용하여 로그인하려고 합니다」
+      // 여기 뜨는 것은 등록 가능 도메인(eTLD+1)인데, Public Suffix List 에 `supabase.co` 가
+      // 공용 접미사로 올라가 있어서(Supabase 가 직접 제출 — 프로젝트 간 쿠키 격리 목적)
+      // eTLD+1 이 **프로젝트 ref 를 포함한 전체 문자열**이 된다. 즉 로그인 첫 화면에
+      // 프로젝트 주소가 통째로 박힌다. 키가 새는 것은 아니지만(anon key 는 원래 공개값이고
+      // RLS 로 막는다) 첫 인상이 나쁘다.
+      //
+      // PSL 스냅샷이 OS 버전마다 달라 시뮬레이터(26.0)에서는 `supabase.co` 로 짧게 보이고
+      // 실기기(26.6)에서는 전체가 보인다. **짧게 보이는 쪽이 사라질 동작이다** —
+      // 기기가 업데이트될수록 전원이 전체 주소를 보게 된다.
+      //
+      // true 로 두면 사파리와 쿠키를 공유하지 않으므로 iOS 가 물어볼 이유가 없어져 창이 안 뜬다.
+      // 대가는 사파리 세션 재사용 포기다. 이 앱에서는 손실이 거의 없다 — 카카오 로그인 페이지가
+      // 카카오톡 앱으로 넘겨 주고, 세션은 SecureStore 에 남아(lib/supabase.ts) 재로그인이 드물다.
+      //
+      // 「사파리에 로그인돼 있는데 또 물어보네」로 되돌리지 말 것. 그게 이 옵션의 대가다.
+      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo, {
+        preferEphemeralSession: true,
+      });
 
       // 사용자가 그냥 닫은 경우 — 에러가 아니다.
       if (result.type !== 'success') return;
@@ -167,6 +197,65 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
       if (exchangeError) throw new Error(describeAuthError(exchangeError.message));
+    } finally {
+      set({ signingIn: false });
+    }
+  },
+
+  signInWithApple: async () => {
+    requireConfigured();
+
+    set({ signingIn: true });
+    try {
+      // nonce 를 넘기지 않는다.
+      //
+      // 처음에는 Firebase 관행대로 해시를 애플에 · 원본을 Supabase 에 줬는데,
+      // 애플이 Face ID 까지 통과시킨 뒤 서버에서 거절하면서 ERR_REQUEST_CANCELED 를
+      // 돌려줬다(「가입을 완료할 수 없습니다」). Supabase 공식 React Native 예제도
+      // nonce 를 넘기지 않는다 — gotrue 의 대조 방식이 Firebase 와 달라서다.
+      //
+      // 한쪽만 빼면 "둘 다 있거나 둘 다 없어야 한다" 로 막히므로 양쪽에서 함께 뺀다.
+      // 네이티브 시트라 토큰이 앱 밖으로 나가지 않는다는 점이 이 선택의 근거다.
+      let credential: AppleAuthentication.AppleAuthenticationCredential;
+      try {
+        credential = await AppleAuthentication.signInAsync({
+          requestedScopes: [
+            AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+            AppleAuthentication.AppleAuthenticationScope.EMAIL,
+          ],
+        });
+      } catch (caught) {
+        const failure = caught as { code?: string; message?: string };
+
+        // 애플이 준 ASAuthorizationError 코드를 남긴다. 이게 없으면 「가입을 완료할 수
+        // 없습니다」가 떴을 때 원인을 찍어서 맞히는 수밖에 없다.
+        console.warn('[apple] signInAsync 실패', failure.code, failure.message);
+
+        // 시트에서 「취소」를 누른 것은 실패가 아니다. 카카오의 access_denied 와
+        // 똑같이 조용히 돌아간다 — 방금 그만두기로 한 사람에게 재시도를 권하지 않는다.
+        if (failure.code === 'ERR_REQUEST_CANCELED') return;
+
+        throw new Error('Apple 로그인을 마치지 못했어요. 잠시 후 다시 시도해 주세요.');
+      }
+
+      if (!credential.identityToken) {
+        throw new Error('로그인 정보를 받지 못했어요. 다시 시도해 주세요.');
+      }
+
+      const { data, error } = await supabase.auth.signInWithIdToken({
+        provider: 'apple',
+        token: credential.identityToken,
+      });
+
+      if (error) {
+        // describeAuthError 가 모르는 문구를 전부 뭉개므로 원문을 따로 남긴다.
+        console.warn('[apple] signInWithIdToken 실패', error.status, error.code, error.message);
+        throw new Error(describeAuthError(error.message, 'Apple'));
+      }
+
+      // 애플이 이름을 준 것은 이번이 처음이자 마지막일 수 있다. 바로 심는다.
+      const named = await adoptAppleName(data.user?.id, credential.fullName);
+      if (named) set({ profile: named });
     } finally {
       set({ signingIn: false });
     }
@@ -317,7 +406,56 @@ function requireConfigured() {
 }
 
 /** Supabase 가 주는 영어 메시지를 상황에 맞는 한국어로 바꿔 준다. */
-function describeAuthError(message: string): string {
+/**
+ * 애플이 준 이름을 프로필에 심는다.
+ *
+ * **애플은 이름을 최초 승인 때 딱 한 번만 준다.** ID 토큰에는 이름 클레임이 아예
+ * 없어서 handle_new_user() 의 폴백(name → nickname → full_name → preferred_username)
+ * 이 전부 빗나가고, 그대로 두면 애플로 가입한 사람은 전원 「친구」가 된다.
+ *
+ * 닉네임이 아직 그 폴백일 때만 덮어쓴다. 사용자가 「마이」에서 직접 바꾼 이름을
+ * 재승인 때 되돌리지 않기 위해서다.
+ *
+ * 실패해도 로그인은 성공이다 — 이름은 「마이」에서 바꿀 수 있다.
+ */
+async function adoptAppleName(
+  userId: string | undefined,
+  fullName: AppleAuthentication.AppleAuthenticationFullName | null,
+): Promise<Profile | null> {
+  if (!userId) return null;
+
+  const given = fullName?.givenName?.trim() ?? '';
+  const family = fullName?.familyName?.trim() ?? '';
+  // 두 번째 로그인부터는 언제나 여기서 끝난다.
+  if (!given && !family) return null;
+
+  // 한글 이름은 성+이름을 붙이고(홍길동), 그 밖에는 띄운다(John Smith).
+  const name = (/[가-힣]/.test(given + family) ? `${family}${given}` : `${given} ${family}`).trim();
+  if (!name) return null;
+
+  const { data: current } = await supabase
+    .from('profiles')
+    .select('nickname')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (!current || current.nickname !== NICKNAME_FALLBACK) return null;
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ nickname: name.slice(0, 20) })
+    .eq('id', userId)
+    .select()
+    .single();
+
+  if (error) {
+    console.warn('Apple 이름을 프로필에 넣지 못했어요', error.code, error.message);
+    return null;
+  }
+  return data;
+}
+
+function describeAuthError(message: string, provider = 'Kakao'): string {
   if (/Invalid login credentials/i.test(message)) {
     return '이메일이나 비밀번호가 맞지 않아요.';
   }
@@ -337,7 +475,7 @@ function describeAuthError(message: string): string {
     return '잠시 뒤에 다시 시도해 주세요. 요청이 너무 많았어요.';
   }
   if (/provider is not enabled|Unsupported provider/i.test(message)) {
-    return '카카오 로그인 설정이 아직 안 됐어요. Supabase 대시보드에서 Kakao 프로바이더를 켜 주세요.';
+    return `${provider} 프로바이더가 아직 꺼져 있어요. Supabase 대시보드 → Authentication → Providers 에서 켜 주세요.`;
   }
   if (/redirect|not allowed/i.test(message)) {
     return '로그인 주소가 등록되지 않았어요. Supabase 의 Redirect URLs 를 확인해 주세요.';
