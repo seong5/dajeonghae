@@ -1,8 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import DateTimePicker, {
-  DateTimePickerAndroid,
-  type DateTimePickerEvent,
-} from '@react-native-community/datetimepicker';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { roundToNearestMinutes, startOfDay } from 'date-fns';
 import { useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
@@ -95,8 +92,12 @@ export function DateTimeField({
       minimumDate: minimumDate ? startOfDay(minimumDate) : undefined,
       // Material 시계는 아무 분이나 끌 수 있고, 라이브러리가 그 뒤 눈에 보이게 보정한다.
       minuteInterval: MINUTE_STEP,
-      onChange: (_event: DateTimePickerEvent, picked?: Date) => {
-        if (!picked) return;
+      // onChange 가 아니라 onValueChange 다. 둘의 차이가 취소 동작에서 드러난다 —
+      // onChange 는 취소해도 불리고, 그때 두 번째 인자로 undefined 가 아니라 **원래 값**이
+      // 온다(DateTimePickerAndroid.android.js 의 DISMISS_ACTION 분기). 그래서 예전의
+      // `if (!picked) return` 가드는 한 번도 발동한 적이 없고, 취소가 같은 값을 다시
+      // 내보내고 있었다. onValueChange 는 실제로 고른 경우에만 불린다.
+      onValueChange: (_event, picked) => {
         emit(mode === 'date' ? withDate(value, picked) : withTime(value, picked));
       },
     });
@@ -158,9 +159,7 @@ export function DateTimeField({
                 display="spinner"
                 locale="ko-KR"
                 minuteInterval={MINUTE_STEP}
-                onChange={(_event, picked) => {
-                  if (picked) emit(withTime(value, picked));
-                }}
+                onValueChange={(_event, picked) => emit(withTime(value, picked))}
               />
             ) : picking === 'date' ? (
               <DateTimePicker
@@ -170,9 +169,7 @@ export function DateTimeField({
                 display="inline"
                 locale="ko-KR"
                 minimumDate={minimumDate ? startOfDay(minimumDate) : undefined}
-                onChange={(_event, picked) => {
-                  if (picked) emit(withDate(value, picked));
-                }}
+                onValueChange={(_event, picked) => emit(withDate(value, picked))}
               />
             ) : null}
           </View>

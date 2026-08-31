@@ -5,6 +5,7 @@ import { create } from 'zustand';
 
 import type { Session } from '@supabase/supabase-js';
 
+import { unregisterPushToken } from '@/hooks/usePushRegistration';
 import { env } from '@/lib/env';
 import { AVATAR_BUCKET, removeUploadedImage, uploadPublicImage } from '@/lib/imageUpload';
 import { startSessionAutoRefresh, supabase } from '@/lib/supabase';
@@ -262,6 +263,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signOut: async () => {
+    // signOut 보다 **앞**이어야 한다 (이유는 unregisterPushToken 쪽에).
+    // 실패해도 로그아웃은 계속한다 — 토큰 한 줄 때문에 막을 일이 아니다.
+    await unregisterPushToken().catch((caught) => {
+      console.warn('로그아웃 전 푸시 토큰을 지우지 못했어요', caught);
+    });
+
     await supabase.auth.signOut();
     set({ session: null, profile: null, status: 'signedOut' });
   },

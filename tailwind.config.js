@@ -51,6 +51,10 @@ module.exports = {
       },
       fontSize: {
         display: ['28px', { lineHeight: '34px', fontWeight: '700' }],
+        // 온보딩 전용. display 와 역할이 다르다 — display 는 화면 제목(「마이페이지」)이고
+        // 이건 넘겨 보는 세 장의 표제라 한 급 크다. display 를 키우면 마이 탭이 같이 커진다.
+        // letterSpacing 은 RN 이 px 만 받는다. 디자인의 -.04em × 30px = -1.2px.
+        hero: ['30px', { lineHeight: '38px', fontWeight: '800', letterSpacing: '-1.2px' }],
       },
       fontFamily: {
         // 티켓의 숫자 전용. 한글에는 쓰지 마세요 — RN 은 fontFamily 를 지정하면 글리프

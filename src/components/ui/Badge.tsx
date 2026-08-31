@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native';
 
+import { assertNever } from '@/lib/exhaustive';
 import type { PlanStatus } from '@/types/database';
 
 type Tone = 'brand' | 'accent' | 'neutral' | 'warning';
@@ -38,6 +39,11 @@ export function planStatusBadge(status: PlanStatus): { label: string; tone: Tone
       return { label: '못 정했어요', tone: 'neutral' };
     case 'cancelled':
       return { label: '취소됨', tone: 'neutral' };
+
+    // 서버가 상태를 늘려도 배지 하나 때문에 화면이 죽지 않게.
+    default:
+      assertNever(status);
+      return { label: '알 수 없음', tone: 'neutral' };
   }
 }
 

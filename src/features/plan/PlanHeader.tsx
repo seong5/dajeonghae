@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CopyPill } from '@/components/CopyPill';
+import { assertNever } from '@/lib/exhaustive';
 import { formatDateTime, formatTimeLeftSentence, isClosingSoon } from '@/lib/format';
 import type { PlanOptionWithStats } from '@/stores/planStore';
 import type { DecisionPlan } from '@/types/database';
@@ -259,6 +260,21 @@ function describeHeader(
         status: '취소됐어요',
         headline: null,
         sub,
+        big: false,
+      };
+    }
+
+    // 서버가 앱보다 먼저 상태를 늘릴 수 있다 (마이그레이션은 즉시, 앱은 심사를 거친다).
+    // 여기만은 모르는 상태를 그럴듯하게 꾸미면 안 된다 — 무엇을 보여 줘야 할지 모르는
+    // 상황이라, 틀린 상태를 그리는 것보다 모른다고 말하고 길을 알려 주는 편이 낫다.
+    default: {
+      assertNever(plan.status);
+      return {
+        tone: 'plain',
+        statusIcon: 'help-circle-outline',
+        status: '상태를 알 수 없어요',
+        headline: null,
+        sub: '앱을 최신 버전으로 업데이트하면 보여요.',
         big: false,
       };
     }

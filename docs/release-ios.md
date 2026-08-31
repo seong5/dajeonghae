@@ -65,12 +65,13 @@
 
 **⚠️ 손봐야 할 것**
 
-- **`ios.buildNumber` 가 없습니다.** App Store Connect 는 같은 빌드 번호를 두 번 받지
-  않습니다. `eas.json` 의 `autoIncrement: true` 를 쓰거나 `app.json` 에 직접 적으세요.
-  `version`(= 1.0.0)은 사용자에게 보이는 번호, `buildNumber` 는 업로드 식별자입니다.
-- **`ios.supportsTablet: true` 면 iPad 스크린샷이 필수**가 됩니다. iPad 에서 레이아웃을
-  확인할 계획이 없다면 `false` 로 두는 편이 제출이 훨씬 간단합니다. 확인하지 않은 채
-  `true` 로 두면 iPad 에서 깨진 화면이 그대로 심사에 갑니다.
+- ✅ **`ios.buildNumber` 는 일부러 없습니다** — `eas.json` 의 `appVersionSource: "remote"` 와
+  `production` 프로파일의 `autoIncrement` 가 대신합니다. 근거는 아래 3장.
+- ✅ **`ios.supportsTablet` 은 `false` 로 정했습니다** (2026-08-31). `true` 면 **iPad
+  스크린샷이 필수**가 되는데, iPad 레이아웃을 한 번도 확인하지 않은 상태라 검증 안 된 화면이
+  그대로 심사에 가게 됩니다. 되돌릴 수 없는 결정이 아닙니다 — 나중에 iPad 를 지원하기로 하면
+  `true` 로 바꾸고 **그때 스크린샷을 준비**하면 됩니다.
+  `UIDeviceFamily` 로 들어가는 네이티브 설정이라 **다시 빌드해야 반영**됩니다.
 - 권한 문구나 엔타이틀먼트를 고치면 **네이티브를 다시 빌드해야 기기에 반영됩니다**
   (`PROGRESS.md` 2026-08-20 · 「Apple 로그인」 항목에서 두 번 겪은 함정).
 
@@ -81,16 +82,72 @@
 `/ios` 는 `.gitignore` 에 있는 **prebuild 산출물**입니다. Xcode 로 직접 아카이브하면
 `npx expo prebuild` 가 덮어쓸 때 설정이 날아가므로 EAS 쪽이 맞습니다.
 
-- [ ] `eas build:configure` → **`eas.json` 생성** (현재 저장소에 없습니다).
-      프로파일은 둘이면 충분합니다 — `preview`(내부 확인용) · `production`(제출용).
+- [x] ~~`eas.json` 생성~~ — **있습니다.** 프로파일 둘: `preview`(내부 확인용,
+      `distribution: internal`) · `production`(제출용, `distribution` 기본값 `store`).
+      `eas build:configure` 를 돌리지 않고 손으로 썼고, EAS 자체 스키마(`@expo/eas-json`)로
+      검증했습니다.
+- [ ] `npm i -g eas-cli` — 설치된 것이 **18.4.0**, 최신은 23.0.0. SDK 57 이라 올려 두세요.
+      그다음 `eas login` (지금 로그인 안 돼 있습니다).
 - [ ] 자격증명은 EAS 가 만들고 보관합니다: 배포 인증서 · 프로비저닝 프로파일 ·
       **APNs 키**(푸시). 애플 개발자 계정으로 로그인하면 대화형으로 처리됩니다.
-- [ ] **`EXPO_PUBLIC_*` 를 EAS 빌드 환경에 넣으세요.** Metro 가 **빌드 시점에** 값을
+- [ ] **`EXPO_PUBLIC_*` 세 개를 EAS 환경변수로 등록하세요.** Metro 가 **빌드 시점에** 값을
       치환하므로(`src/lib/env.ts`), 로컬 `.env` 는 클라우드 빌드에 올라가지 않습니다.
       빠뜨리면 `env.isConfigured === false` 가 되어 **설치하자마자 `SetupNeeded` 안내
-      화면만 뜨는 앱**이 스토어에 올라갑니다. `eas.json` 의 `env` 또는 EAS 대시보드 시크릿.
+      화면만 뜨는 앱**이 스토어에 올라갑니다. **빌드는 그래도 성공하므로 조용히 지나갑니다.**
+      ```
+      eas env:create --environment production --environment preview \
+        --visibility plaintext --name EXPO_PUBLIC_SUPABASE_URL --value ...
+      # SUPABASE_ANON_KEY · APP_SCHEME 도 같이. --environment 는 여러 번 받습니다.
+      ```
+      **`--visibility` 는 `plaintext` 로.** `secret` 으로 만들면 값을 되읽을 수 없어
+      `env:list` 와 빌드 로그에 **이름만** 보이고 아래 확인법이 막힙니다. 어차피 앱 번들에
+      박히는 값이라(`AGENTS.md`) 숨길 이유가 없습니다.
+      프로파일의 `environment` 가 이 값들을 끌어옵니다. `eas env:pull` 로 로컬 `.env` 를
+      같은 값으로 맞출 수 있어 **값의 출처가 한 곳**이 됩니다.
 - [ ] `eas build -p ios --profile production`
 - [ ] `eas submit -p ios` — App Store Connect 로 업로드.
+      `eas.json` 의 `submit.production` 은 **일부러 비워 뒀습니다.** `ascAppId` 는 앱을
+      등록해야 생기고 `appleId` 는 개인 이메일이라 저장소에 넣지 않습니다. CLI 가 물어봅니다.
+
+### 빌드 번호는 EAS 가 관리합니다 (`appVersionSource: "remote"`)
+
+`app.json` 에 **`ios.buildNumber` 를 넣지 않은 것은 의도입니다.** remote 에서는 그 값이
+무시되고, `production` 프로파일의 `autoIncrement: true` 가 매 빌드마다 번호를 올립니다.
+
+손으로 올리는 방식(`local`)을 택하지 않은 이유는 실패 모드입니다 — 깜빡하면 업로드가
+거부되는데, 그걸 아는 시점이 **빌드를 다 돌리고 제출하려는 순간**입니다. `local` +
+`autoIncrement` 조합은 빌드할 때마다 `app.json` 을 고쳐 커밋도 더러워집니다.
+
+사용자에게 보이는 `version`(`1.0.0`)은 **그대로 `app.json` 에 둡니다.** 이건 사람이 의미를
+담아 정하는 값이라 git 에 있는 것이 맞습니다.
+
+> `eas.json` 은 주석을 달 수 없어 이 결정의 근거를 여기에 적어 둡니다.
+> **remote ↔ local 을 바꾸려면 이 문단부터 고치세요.**
+
+### 빌드 로그 확인하는 법
+
+| 언제 | 어떻게 |
+| --- | --- |
+| 진행 중 | `eas build` 가 빌드 페이지 URL 을 찍고 진행을 터미널에 스트리밍합니다 |
+| 더 자세히 | `eas build … --verbose-logs`, 그래도 부족하면 `--build-logger-level debug` |
+| 지난 빌드 | `eas build:list` (`--status` · `--limit` · `--json`) → `eas build:view <BUILD_ID>` |
+| 웹 | expo.dev → 프로젝트 → **Builds** → 해당 빌드 → 단계별 로그 |
+
+**`EXPO_PUBLIC_*` 확인은 빌드 로그를 보는 것보다 빌드 전에 하는 편이 낫습니다.**
+빌드를 한 번 돌리고 나서 아는 것은 늦고, 아래가 더 확실합니다.
+
+```bash
+eas env:list production
+eas env:exec production "node -e 'console.log(process.env.EXPO_PUBLIC_SUPABASE_URL)'"
+```
+
+두 번째가 결정적입니다 — **빌드가 실제로 보게 될 환경 그대로** 명령을 실행합니다.
+여기서 비면 빌드에서도 빕니다. (`env:exec` 는 환경 이름을 플래그가 아니라 **위치 인자**로
+받습니다: `eas env:exec ENVIRONMENT BASH_COMMAND`)
+
+**마지막 확인은 결국 기기입니다.** 설치해서 로그인 화면이 뜨면 성공, `SetupNeeded` 안내
+화면이면 환경변수가 안 들어간 것입니다 (`src/lib/env.ts`). 이 실패는 **빌드가 성공한 채로**
+지나가므로, 로그를 안 보면 스토어에 올라간 뒤에나 알게 됩니다.
 
 ---
 
@@ -154,7 +211,8 @@
 - [ ] 「제출용으로 제출」 → 심사 대기.
 - [ ] 반려되면 Resolution Center 에 이유가 옵니다. 고치고 **빌드를 다시 올려야** 합니다
       (메타데이터만 문제면 메타데이터만 고쳐 재제출).
-- [ ] 다음 버전부터는 `version`(사용자용) 과 `buildNumber`(업로드용)를 **둘 다** 올립니다.
+- [ ] 다음 버전에서 올릴 것은 `app.json` 의 **`version` 하나**입니다(사용자에게 보이는 번호).
+      `buildNumber` 는 `autoIncrement` 가 알아서 올립니다.
 
 > 약관·처리방침을 고칠 때의 규칙은 그대로입니다 — `docs/legal/*.md` 를 먼저 고쳐
 > 커밋하고 **같은 Notion 페이지**를 갱신하세요. 페이지를 새로 만들면 주소 끝의 해시가
