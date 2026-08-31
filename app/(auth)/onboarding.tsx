@@ -1,8 +1,9 @@
-import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
+  StyleSheet,
   Text,
   View,
   useWindowDimensions,
@@ -11,39 +12,64 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/ui';
+import { Button, useBottomBarOffset } from '@/components/ui';
+import { CalendarDemo, ChatDemo, VoteDemo } from '@/features/onboarding';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 
 // ============================================================
-// 온보딩 3장 (와이어프레임 13).
+// 온보딩 3장 — 디자인 「온보딩 A안」.
 //
 // 문제 → 해결 → 결과 순서로, 서비스가 없애려는 상황을 먼저 보여 준다.
-// 각 장의 목업은 실제 화면 조각을 흉내 낸 것이지 재사용 컴포넌트가 아니다.
-// 진짜 컴포넌트를 끌어다 쓰면 데이터가 필요해지고, 나중에 그 화면을 고칠 때
-// 온보딩까지 딸려 깨진다. 여기서는 그림으로 둔다.
+//
+// 골격이 이 화면의 전부다. 셋을 지키지 않으면 A안이 아니게 된다.
+//
+//   ① 텍스트 블록의 높이가 세 장 모두 같다(MIN_TEXT_HEIGHT). 장을 넘겨도 제목이 같은
+//      자리에 있어야 한다. 예전에는 데모를 세로 가운데 두어 장마다 제목이 튀었다.
+//   ② 데모 시트가 버튼 뒤까지 흐른다. 마지막 카드가 잘려야 "더 있다" 가 읽힌다.
+//      그래서 버튼은 흐름 밖(absolute)에 있고, 그 아래 페이드가 잘린 경계를 정리한다.
+//   ③ 데모 면의 색이 서사를 나른다 — brand-50(문제) → surface-sunken(행동) →
+//      accent-100(결과). 눈표 색도 코랄 → 회색 → 민트로 함께 움직인다.
+//
+// 데모 그림 셋은 src/features/onboarding/ 에 있다. 재사용 컴포넌트가 아닌 이유는
+// 그 폴더의 index.ts 에 적어 두었다.
 // ============================================================
+
+/**
+ * 텍스트 블록의 최소 높이. 고정이 아니라 최소인 것은 기기 글꼴을 키운 사람 때문이다 —
+ * 고정하면 세 줄짜리 설명이 잘린다. 늘어나면 그만큼 데모가 줄어든다.
+ */
+const MIN_TEXT_HEIGHT = 200;
 
 const PAGES = [
   {
     key: 'problem',
+    eyebrow: '1 / 3 · 이런 적 있죠',
+    eyebrowClass: 'text-brand-600',
     title: '“아무거나…\n다 좋아…”',
-    description: '그러다 아무것도 안 정해지고\n약속은 흐지부지되죠.',
+    description: '그러다 아무것도 안 정해지고 약속은 흐지부지되죠.',
   },
   {
     key: 'solution',
+    eyebrow: '2 / 3 · 이렇게 정해요',
+    eyebrowClass: 'text-ink-muted',
     title: '후보 올리고,\n좋아요 싫어요만',
-    description: '누구나 후보를 올리고 한 번씩 누르면 돼요.\n마감 시각이 되면 자동으로 정해져요.',
+    description: '누구나 후보를 올리고 한 번씩 누르면 돼요. 마감 시각이 되면 자동으로 정해져요.',
   },
   {
     key: 'result',
+    eyebrow: '3 / 3 · 그리고 끝',
+    eyebrowClass: 'text-accent-700',
     title: '정해지면\n캘린더까지',
-    description: '확정된 약속은 그룹 캘린더에 바로 올라가요.\n따로 옮겨 적을 필요 없어요.',
+    description: '확정된 약속은 그룹 캘린더에 바로 올라가요.',
   },
 ] as const;
 
 export default function OnboardingScreen() {
   const { width } = useWindowDimensions();
   const complete = useOnboardingStore((state) => state.complete);
+  // 바닥에 서는 것들의 하나뿐인 기준. 여기서 직접 숫자를 적으면 다른 화면의 같은 모양
+  // 버튼과 높이가 어긋난다 (Screen.tsx 의 주석 참고).
+  const bottomBar = useBottomBarOffset();
 
   const listRef = useRef<FlatList>(null);
   const [index, setIndex] = useState(0);
@@ -63,20 +89,34 @@ export default function OnboardingScreen() {
     listRef.current?.scrollToOffset({ offset: (index + 1) * width, animated: true });
   };
 
+  // 바닥 안전영역은 SafeAreaView 가 아니라 아래의 페이드+버튼이 맡는다. 여기서 맡기면
+  // 데모 시트가 홈 인디케이터 위에서 끝나 「버튼 뒤로 흘러 잘린다」가 성립하지 않는다.
   return (
-    <SafeAreaView className="flex-1 bg-surface-sunken">
-      {/* 마지막 장에는 건너뛰기가 없다. 자리는 남겨 둬야 장을 넘길 때 안 흔들린다. */}
-      <View className="h-9 justify-center px-5">
-        {isLast ? null : (
-          <Pressable
-            onPress={() => void complete()}
-            hitSlop={12}
-            accessibilityRole="button"
-            className="self-end"
-          >
-            <Text className="text-[15px] text-ink-subtle">건너뛰기</Text>
-          </Pressable>
-        )}
+    <SafeAreaView className="flex-1 bg-surface-sunken" edges={['top', 'left', 'right']}>
+      {/* 진행 바와 건너뛰기는 장을 넘겨도 제자리다. FlatList 밖에 둔다. */}
+      <View className="flex-row items-center gap-2 px-5 pt-2">
+        {PAGES.map((page, barIndex) => (
+          <View
+            key={page.key}
+            className={`h-[3px] flex-1 rounded-full ${
+              barIndex <= index ? 'bg-brand-500' : 'bg-brand-100'
+            }`}
+          />
+        ))}
+
+        {/* 마지막 장에는 건너뛰기가 없다. 자리는 남겨 둬야 진행 바가 안 흔들린다. */}
+        <Pressable
+          onPress={() => void complete()}
+          disabled={isLast}
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel="온보딩 건너뛰기"
+          accessibilityElementsHidden={isLast}
+          importantForAccessibility={isLast ? 'no-hide-descendants' : 'auto'}
+          className={`ml-1.5 ${isLast ? 'opacity-0' : ''}`}
+        >
+          <Text className="text-[12.5px] font-semibold text-ink-muted">건너뛰기</Text>
+        </Pressable>
       </View>
 
       <FlatList
@@ -89,152 +129,45 @@ export default function OnboardingScreen() {
         onScroll={handleScroll}
         scrollEventThrottle={16}
         renderItem={({ item, index: pageIndex }) => (
-          <View style={{ width }} className="flex-1 justify-center gap-9 px-5">
-            {pageIndex === 0 ? <ChatMockup /> : null}
-            {pageIndex === 1 ? <VoteMockup /> : null}
-            {pageIndex === 2 ? <CalendarMockup /> : null}
+          <View style={{ width }} className="flex-1">
+            <View
+              style={{ minHeight: MIN_TEXT_HEIGHT }}
+              className="gap-[11px] px-[22px] pb-0 pt-[30px]"
+            >
+              <Text className={`text-[13.5px] font-bold ${item.eyebrowClass}`}>{item.eyebrow}</Text>
+              <Text className="text-hero text-ink" accessibilityRole="header">
+                {item.title}
+              </Text>
+              <Text className="text-[14.5px] leading-6 text-ink-muted">{item.description}</Text>
+            </View>
 
-            <View className="gap-3">
-              <Text className="text-display font-bold text-ink">{item.title}</Text>
-              <Text className="text-base leading-7 text-ink-muted">{item.description}</Text>
+            {/* 데모는 좌우 20 여백만 두고 아래로 흐른다. 버튼 뒤에서 잘린다. */}
+            <View className="flex-1 px-5">
+              {pageIndex === 0 ? <ChatDemo /> : null}
+              {pageIndex === 1 ? <VoteDemo /> : null}
+              {pageIndex === 2 ? <CalendarDemo /> : null}
             </View>
           </View>
         )}
       />
 
-      <View className="gap-5 px-5 pb-7 pt-2">
-        <View className="flex-row justify-center gap-2">
-          {PAGES.map((page, dotIndex) => (
-            <View
-              key={page.key}
-              className={`h-2 rounded-full ${
-                dotIndex === index ? 'w-[22px] bg-brand-500' : 'w-2 bg-brand-200'
-              }`}
-            />
-          ))}
+      {/* 데모 위에 얹힌다. 페이드가 없으면 카드가 하드 엣지로 뚝 끊겨 보인다.
+          그라디언트는 **깔개로만** 쓰고 여백은 그 위의 View 가 맡는다 —
+          LinearGradient 에 className 을 주면 조용히 무시된다. NativeWind 가
+          서드파티 컴포넌트 중 react-native-safe-area-context 만 등록해 두고
+          (react-native-css-interop/dist/runtime/third-party-libs/) expo-linear-gradient
+          는 없기 때문이다. 에러도 경고도 없이 버튼이 화면 끝까지 붙는다. */}
+      <View className="absolute inset-x-0 bottom-0" pointerEvents="box-none">
+        <LinearGradient
+          colors={['rgba(255,249,246,0)', '#FFF9F6']}
+          locations={[0, 0.38]}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+        <View className="px-5 pt-4" style={{ paddingBottom: bottomBar }}>
+          <Button label={isLast ? '시작하기' : '다음'} size="lg" onPress={handleNext} />
         </View>
-
-        <Button label={isLast ? '시작하기' : '다음'} size="lg" onPress={handleNext} />
       </View>
     </SafeAreaView>
-  );
-}
-
-/** 1장 — 정해지지 않는 대화 */
-function ChatMockup() {
-  return (
-    <View className="gap-3 rounded-3xl bg-brand-50 px-5 py-6">
-      <Bubble side="left">금요일에 뭐 할까?</Bubble>
-      <Bubble side="right">아무거나~</Bubble>
-      <Bubble side="left">난 다 좋아</Bubble>
-      <Bubble side="right">…</Bubble>
-      <Text className="mt-1.5 self-center text-[13px] text-ink-subtle">
-        그래서 아무것도 안 정해짐
-      </Text>
-    </View>
-  );
-}
-
-function Bubble({ side, children }: { side: 'left' | 'right'; children: string }) {
-  const isLeft = side === 'left';
-
-  return (
-    <View
-      className={`max-w-[74%] px-3.5 py-3 ${
-        isLeft
-          ? 'self-start rounded-2xl rounded-bl border border-surface-border bg-surface'
-          : 'self-end rounded-2xl rounded-br bg-brand-100'
-      }`}
-    >
-      <Text className={`text-[15px] ${isLeft ? 'text-ink' : 'text-brand-800'}`}>{children}</Text>
-    </View>
-  );
-}
-
-/** 2장 — 후보에 좋아요/싫어요 */
-function VoteMockup() {
-  return (
-    <View className="gap-2.5 rounded-3xl bg-brand-50 px-[18px] py-5">
-      <VoteCard title="연남 서서갈비" likes={3} dislikes={0} myVote="like" />
-      <VoteCard title="연남 소곱창" likes={2} dislikes={1} myVote="dislike" />
-    </View>
-  );
-}
-
-function VoteCard({
-  title,
-  likes,
-  dislikes,
-  myVote,
-}: {
-  title: string;
-  likes: number;
-  dislikes: number;
-  myVote: 'like' | 'dislike';
-}) {
-  const likePicked = myVote === 'like';
-
-  return (
-    <View className="gap-2.5 rounded-2xl border border-surface-border bg-surface p-3.5">
-      <Text className="text-[15px] font-bold text-ink">{title}</Text>
-
-      <View className="flex-row gap-2">
-        <View
-          className={`h-9 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl ${
-            likePicked ? 'bg-brand-500' : 'border border-surface-border'
-          }`}
-        >
-          <Ionicons
-            name={likePicked ? 'heart' : 'heart-outline'}
-            size={14}
-            color={likePicked ? '#FFFFFF' : '#898F9A'}
-          />
-          <Text
-            className={`text-sm font-semibold ${likePicked ? 'text-white' : 'text-ink-subtle'}`}
-          >
-            {likes}
-          </Text>
-        </View>
-
-        <View
-          className={`h-9 flex-1 items-center justify-center rounded-xl ${
-            likePicked ? 'border border-surface-border' : 'bg-brand-100'
-          }`}
-        >
-          <Text
-            className={`text-sm font-semibold ${likePicked ? 'text-ink-subtle' : 'text-brand-800'}`}
-          >
-            {dislikes}
-          </Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-/** 3장 — 확정이 캘린더로 */
-function CalendarMockup() {
-  return (
-    <View className="gap-3.5 rounded-3xl bg-accent-100 px-[18px] py-5">
-      <View className="flex-row items-center gap-2.5 rounded-2xl border border-accent-300 bg-surface p-4">
-        <Ionicons name="checkmark" size={20} color="#118069" />
-        <Text className="flex-1 text-base font-bold text-ink">연남 서서갈비</Text>
-        <View className="rounded-full bg-accent-100 px-2.5 py-1">
-          <Text className="text-xs font-semibold text-accent-700">최종</Text>
-        </View>
-      </View>
-
-      <Ionicons name="arrow-down" size={22} color="#118069" style={{ alignSelf: 'center' }} />
-
-      <View className="flex-row gap-3 rounded-2xl border border-accent-300 bg-surface p-4">
-        <View className="w-[3px] rounded-sm bg-accent-500" />
-        <View className="flex-1 gap-1">
-          <Text className="text-[13px] font-semibold text-accent-700">
-            8월 15일 (토) 19:00 – 21:00
-          </Text>
-          <Text className="text-[15px] font-bold text-ink">연남 서서갈비</Text>
-        </View>
-      </View>
-    </View>
   );
 }
