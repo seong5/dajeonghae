@@ -1,0 +1,45 @@
+-- ============================================================
+-- options 의 UPDATE 권한을 회수한다. 투표 결과 조작을 막는다.
+--
+-- ── 무엇이 가능했나 ────────────────────────────────────────
+--
+-- 멤버 누구나 **자기가 올린 후보를 확정시킬 수 있었다.** 흔적도 남지 않는다.
+--
+--   update options set final_likes = 999 where id = '내 후보';
+--   → 마감 시각에 resolve_plan() 이 그 후보를 승자로 고른다
+--
+-- 세 가지가 겹쳐서 생긴 구멍이다.
+--   ① authenticated 가 options 의 **모든 컬럼**에 UPDATE 권한을 갖고 있었다.
+--      groups(20260828052901) 와 notification_queue(20260812062444) 에는
+--      컬럼 권한 제한을 걸었는데 options 에만 빠져 있었다.
+--   ② option_vote_counts 뷰가 coalesce(o.final_likes, count(*) filter (...)) 다.
+--      final_likes 가 non-null 이면 **실제 표를 덮어쓴다.**
+--   ③ "options: 등록자만 수정 (진행 중일 때만)" 정책이 등록자에게 진행 중
+--      UPDATE 를 허용한다. 컬럼을 가리지 않으므로 final_likes 도 쓸 수 있다.
+--
+-- final_likes/final_dislikes 는 20260818083203 이 "마감 뒤 표가 바뀌어도 결과가
+-- 흔들리지 않게" 박제하려고 만든 컬럼이고, 쓰는 것은 freeze_option_counts() 하나뿐이다.
+-- 그 함수는 EXECUTE 를 전면 회수해 두었는데, 정작 컬럼 자체가 열려 있어 우회됐다.
+--
+-- ── 왜 grant 를 하나도 붙이지 않나 ─────────────────────────
+--
+-- 앱은 options 를 UPDATE 하지 않는다. planStore 의 호출부 넷은 전부
+-- select / insert / delete 다 (후보 수정 화면이 없다). 그래서 컬럼별로 남길
+-- 것이 없다.
+--
+-- 덤으로 다른 수법도 함께 막힌다 — 등록자가 진행 중에 title·place_name 을
+-- 바꾸면 이미 달린 표가 그대로 따라온다. "A 로 표를 모으고 B 로 갈아끼우기" 가
+-- 성립했는데, UPDATE 자체가 없어지면서 사라진다.
+--
+-- ※ 나중에 「후보 수정」 기능을 만들면 여기에 grant update (title, memo, ...) 을
+--   추가해야 한다. final_likes · final_dislikes · plan_id · created_by 는
+--   **절대 넣지 말 것.**
+--
+-- RLS 정책은 그대로 둔다. 지금은 권한이 없어 도달하지 못하지만, 위 기능이
+-- 생기면 "등록자가, 진행 중일 때만" 이라는 행 조건은 그대로 맞는 조건이다.
+--
+-- freeze_option_counts() 는 security definer(소유자 postgres) 라 이 회수에
+-- 영향받지 않는다. options 를 쓰는 함수는 그것 하나뿐임을 확인했다.
+-- ============================================================
+
+revoke update on public.options from anon, authenticated;

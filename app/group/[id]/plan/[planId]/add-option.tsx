@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 
-import { DateTimeField } from '@/components/DateTimeField';
+import { DateTimeField, snapUpToStep } from '@/components/DateTimeField';
 import { Button, Card, Field, Screen } from '@/components/ui';
 import { formatDateTime, formatDistance } from '@/lib/format';
 import { searchPlaces, type PlaceResult } from '@/lib/kakao';
@@ -149,6 +149,7 @@ function PlaceOption({ planId, searchable }: { planId: string; searchable: boole
             placeholder="예) 집 앞 국밥집"
             maxLength={60}
             error={error}
+            accessibilityLabel="후보 이름"
           />
           <Field
             label="메모 (선택)"
@@ -179,7 +180,7 @@ function DateTimeOption({ planId, groupId }: { planId: string; groupId: string }
 
   const durationMinutes = detail?.plan.duration_minutes ?? 120;
 
-  const [startsAt, setStartsAt] = useState(() => addHours(new Date(), 24));
+  const [startsAt, setStartsAt] = useState(() => snapUpToStep(addHours(new Date(), 24)));
   const [conflicts, setConflicts] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -262,7 +263,7 @@ function DateTimeOption({ planId, groupId }: { planId: string; groupId: string }
           <View className="flex-row items-center gap-2">
             <Ionicons name="alert-circle-outline" size={18} color="#932E19" />
             <Text className="flex-1 text-[15px] font-bold text-brand-800">
-              {conflicts}명이 이 시간에 다른 일정이 있어요
+              {conflicts}명이 비슷한 시간에 다른 일정이 있어요
             </Text>
           </View>
 

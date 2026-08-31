@@ -68,7 +68,11 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
         .order('created_at', { ascending: false })
         .limit(PAGE_SIZE);
 
-      if (error) throw new Error('알림을 불러오지 못했어요');
+      if (error) {
+        // 원문을 안 남기면 콘솔에 한국어 한 줄만 남고 원인 흔적이 사라진다.
+        console.warn('알림을 불러오지 못했어요', error.code, error.message, error.hint);
+        throw new Error('알림을 불러오지 못했어요');
+      }
 
       set({
         items: (data ?? []).map((row) => ({

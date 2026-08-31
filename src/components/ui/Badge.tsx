@@ -25,11 +25,11 @@ export function Badge({ label, tone = 'neutral' }: BadgeProps) {
   );
 }
 
-/** 투표 상태를 사람이 읽는 말로. */
+/** 정하기 상태를 사람이 읽는 말로. */
 export function planStatusBadge(status: PlanStatus): { label: string; tone: Tone } {
   switch (status) {
     case 'open':
-      return { label: '투표 중', tone: 'brand' };
+      return { label: '정하는 중', tone: 'brand' };
     case 'resolved':
       return { label: '정해졌어요', tone: 'accent' };
     case 'tie':
