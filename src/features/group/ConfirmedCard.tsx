@@ -12,6 +12,7 @@ import type { MemberWithProfile } from '@/stores/groupStore';
 import type { PlanSummary } from '@/stores/planStore';
 
 import { Numerals } from './Numerals';
+import { planMeetAt } from './splitPlans';
 
 // ============================================================
 // 정해진 것 — 확정된 정하기 한 장.
@@ -30,10 +31,8 @@ interface ConfirmedCardProps {
 }
 
 export function ConfirmedCard({ plan, members, onPress }: ConfirmedCardProps) {
-  // confirm_plan_option 과 같은 규칙 — datetime 은 meet_at 이 늘 비어 있고
-  // 이긴 후보의 starts_at 이 약속 시각이다.
-  const meetAt =
-    plan.kind === 'datetime' ? (plan.confirmed?.starts_at ?? plan.meet_at) : plan.meet_at;
+  // 그룹 홈이 「정해진 것 / 지난 것들」을 가르는 값과 같은 함수여야 한다 (splitPlans.ts).
+  const meetAt = planMeetAt(plan);
 
   // datetime 은 후보 제목이 곧 날짜 문자열이라 머리와 겹친다. 그때는 플랜 제목을 쓴다.
   const what =

@@ -1,14 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useMemo } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Button, useBottomBarOffset } from '@/components/ui';
 import { NoPlans } from '@/components/NoPlans';
-import { ConfirmedCard, GroupHeader, PlanRow, splitPlans } from '@/features/group';
+import {
+  ConfirmedCard,
+  GroupHeader,
+  PlanRow,
+  planEndedAt,
+  splitConfirmedByTime,
+  splitPlans,
+} from '@/features/group';
 import { useGroupStore } from '@/stores/groupStore';
 import { usePlanStore } from '@/stores/planStore';
+
+// 접었을 때 보여 주는 개수. 홈 탭의 TASK_LIMIT 과 같은 값이다.
+//
+// 「고르는 중」에는 쓰지 않는다 — 표를 눌러야 할 것들이라, 행동이 필요한 목록을 접으면
+// 이 화면의 목적이 사라진다.
+const COLLAPSED = 3;
 
 export default function GroupHomeScreen() {
   const router = useRouter();
@@ -29,7 +42,22 @@ export default function GroupHomeScreen() {
     }, [groupId, fetchPlans, fetchMembers]),
   );
 
-  const { open, resolved, closed } = useMemo(() => splitPlans(plans ?? []), [plans]);
+  // 접힌 상태가 기본이다. 화면을 나갔다 오면 다시 접힌다 — 어딘가 저장할 값어치가 없다.
+  const [showAllConfirmed, setShowAllConfirmed] = useState(false);
+  const [showAllPast, setShowAllPast] = useState(false);
+
+  const { confirmed, open, past } = useMemo(() => {
+    const { open, resolved, closed } = splitPlans(plans ?? []);
+    const { upcoming, past } = splitConfirmedByTime(resolved);
+
+    return {
+      confirmed: upcoming,
+      open,
+      // 지난 확정과 무산·취소가 한 통에 들어간다. 둘 다 "끝난 것" 이고, 나눠 두면
+      // 섹션이 넷이 되어 정작 봐야 할 「고르는 중」이 더 밀린다.
+      past: [...past, ...closed].sort((a, b) => planEndedAt(b) - planEndedAt(a)),
+    };
+  }, [plans]);
 
   const openSettings = () =>
     router.push({ pathname: '/group/[id]/settings', params: { id: groupId } });
@@ -58,11 +86,12 @@ export default function GroupHomeScreen() {
           contentContainerClassName="gap-6 px-5 pb-6 pt-6"
           showsVerticalScrollIndicator={false}
         >
-          {/* 확정된 건 끝난 게 아니라 앞으로 다가올 약속이다. 가장 먼저 궁금한 것. */}
-          {resolved.length > 0 ? (
+          {/* 확정된 건 끝난 게 아니라 앞으로 다가올 약속이다. 가장 먼저 궁금한 것.
+              지난 약속은 아래 「지난 것들」로 내려간다 (splitConfirmedByTime). */}
+          {confirmed.length > 0 ? (
             <View className="gap-3">
               <SectionTitle>정해진 것</SectionTitle>
-              {resolved.map((plan) => (
+              {confirmed.slice(0, showAllConfirmed ? undefined : COLLAPSED).map((plan) => (
                 <ConfirmedCard
                   key={plan.id}
                   plan={plan}
@@ -70,6 +99,11 @@ export default function GroupHomeScreen() {
                   onPress={() => openPlan(plan.id)}
                 />
               ))}
+              <ShowMore
+                total={confirmed.length}
+                expanded={showAllConfirmed}
+                onToggle={() => setShowAllConfirmed((value) => !value)}
+              />
             </View>
           ) : null}
 
@@ -84,12 +118,17 @@ export default function GroupHomeScreen() {
             )}
           </View>
 
-          {closed.length > 0 ? (
+          {past.length > 0 ? (
             <View className="gap-3">
               <SectionTitle>지난 것들</SectionTitle>
-              {closed.map((plan) => (
+              {past.slice(0, showAllPast ? undefined : COLLAPSED).map((plan) => (
                 <PlanRow key={plan.id} plan={plan} muted onPress={() => openPlan(plan.id)} />
               ))}
+              <ShowMore
+                total={past.length}
+                expanded={showAllPast}
+                onToggle={() => setShowAllPast((value) => !value)}
+              />
             </View>
           ) : null}
         </ScrollView>
@@ -111,6 +150,38 @@ export default function GroupHomeScreen() {
         />
       </View>
     </View>
+  );
+}
+
+/**
+ * 목록 끝의 펼치기·접기. 접었을 때보다 적으면 아무것도 그리지 않는다.
+ *
+ * 제목 옆이 아니라 목록 **아래**에 두는 이유: 「더 보기」는 목록이 끝난 자리에서 읽혀야
+ * 자연스럽고, 제목 옆에 두면 개수 배지와 나란히 놓여 서로를 흐린다.
+ */
+function ShowMore({
+  total,
+  expanded,
+  onToggle,
+}: {
+  total: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  if (total <= COLLAPSED) return null;
+
+  const label = expanded ? '접기' : `${total - COLLAPSED}개 더 보기`;
+
+  return (
+    <Pressable
+      onPress={onToggle}
+      accessibilityRole="button"
+      // 상태를 읽어 주게 한다 — 라벨만으로는 지금 펼쳐져 있는지 화면 낭독으로 알 수 없다.
+      accessibilityState={{ expanded }}
+      className="items-center rounded-xl border border-surface-border bg-surface py-2.5 active:opacity-70"
+    >
+      <Text className="text-[13px] font-semibold text-ink-muted">{label}</Text>
+    </Pressable>
   );
 }
 
