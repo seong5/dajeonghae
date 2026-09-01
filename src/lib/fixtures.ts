@@ -485,7 +485,7 @@ export function buildFixtures(myId: string): Fixtures {
   ];
 
   // 목업에서 내가 방장인 그룹이 둘이라 2 로 둔다.
-  const quota: GroupQuota = { used: 2, allowed: 5 };
+  const quota: GroupQuota = { used: 2, allowed: 3 };
 
   return { groups, quota, membersByGroup, plansByGroup, detailByPlan, events, notifications };
 }
