@@ -53,6 +53,22 @@ const PLAN = {
   cancelled: id('307'),
   /** 결과 공유 문구를 와이어프레임 16 과 같은 조건(장소 + 날짜 + 4명)으로 보기 위한 것 */
   resolvedPlace: id('308'),
+
+  // ── 그룹 홈의 「정해진 것 / 지난 것들」 분류를 눈으로 보기 위한 것들 ──
+  // 전부 GROUP.friday 에 몰아 둔다. 한 화면에서 네 갈래가 다 보여야
+  // splitConfirmedByTime 이 제대로 도는지 알 수 있다.
+  /** 가장 가까운 약속 — 「정해진 것」 맨 위여야 한다 (뒤에 오는 것보다 늦게 확정됐다) */
+  resolvedSoon: id('309'),
+  /** 먼 약속 — 먼저 확정됐지만 아래로 가야 한다 */
+  resolvedFar: id('310'),
+  /** 시간 없는 확정(메뉴만 정함) — 다가올 약속 **뒤**에 남아야 한다 */
+  resolvedUndated: id('311'),
+  /** 지난 약속 — 「지난 것들」로 내려가야 한다 */
+  resolvedPast: id('312'),
+  /** 더 지난 약속 — 「지난 것들」이 4개가 되어 펼치기 토글이 뜬다 */
+  resolvedPastOlder: id('313'),
+  /** 무산 — 지난 확정과 한 섹션에서 섞이는 것을 본다 */
+  pastNoWinner: id('314'),
 } as const;
 
 export interface Fixtures {
@@ -210,6 +226,47 @@ export function buildFixtures(myId: string): Fixtures {
       resolved_at: iso(subDays(now, 5)),
       meet_at: iso(setHours(startOfDay(addDays(now, 2)), 19)),
     }),
+
+    // ── ⑨~⑭ 그룹 홈 분류 확인용 (전부 GROUP.friday) ─────────
+    //
+    // ⑨ 는 ⑩ 보다 **나중에** 확정됐는데 약속은 더 가깝다. fetchPlans 가 주는
+    //    closes_at 내림차순을 그대로 쓰면 ⑩ 이 위로 오므로, 이 둘이 「다가오는 순」
+    //    정렬이 실제로 도는지 가르는 짝이다.
+    plan(PLAN.resolvedSoon, GROUP.friday, '내일 저녁', 'resolved', subDays(now, 1), {
+      kind: 'place',
+      confirmed_option_id: id('461'),
+      resolved_at: iso(subDays(now, 1)),
+      meet_at: iso(setHours(startOfDay(addDays(now, 1)), 19)),
+    }),
+    plan(PLAN.resolvedFar, GROUP.friday, '제주도 여행', 'resolved', subDays(now, 9), {
+      kind: 'place',
+      confirmed_option_id: id('462'),
+      resolved_at: iso(subDays(now, 9)),
+      meet_at: iso(setHours(startOfDay(addDays(now, 23)), 9)),
+    }),
+    // ⑪ meet_at 도 후보 starts_at 도 없다 — 서버가 events 행을 안 만드는 그 경우다.
+    //    「정해진 것」에서 사라지면 볼 길이 없어지므로 남아 있어야 한다.
+    plan(PLAN.resolvedUndated, GROUP.friday, '간식 뭐 시킬까', 'resolved', subDays(now, 2), {
+      kind: 'menu',
+      confirmed_option_id: id('463'),
+      resolved_at: iso(subDays(now, 2)),
+    }),
+    plan(PLAN.resolvedPast, GROUP.friday, '지난 화요일 점심', 'resolved', subDays(now, 6), {
+      kind: 'place',
+      confirmed_option_id: id('464'),
+      resolved_at: iso(subDays(now, 6)),
+      meet_at: iso(setHours(startOfDay(subDays(now, 4)), 12)),
+    }),
+    plan(PLAN.resolvedPastOlder, GROUP.friday, '지난달 브런치', 'resolved', subDays(now, 14), {
+      kind: 'place',
+      confirmed_option_id: id('465'),
+      resolved_at: iso(subDays(now, 14)),
+      meet_at: iso(setHours(startOfDay(subDays(now, 12)), 11)),
+    }),
+    // ⑭ 후보 없이 마감 — detailByPlan 항목도 두지 않는다(실제와 같다)
+    plan(PLAN.pastNoWinner, GROUP.friday, '지난달 번개', 'no_winner', subDays(now, 20), {
+      resolved_at: iso(subDays(now, 20)),
+    }),
   ];
 
 
@@ -324,6 +381,56 @@ export function buildFixtures(myId: string): Fixtures {
         option(id('452'), PLAN.resolvedPlace, '합정 곱창', { likes: 1, dislikes: 1, myVote: null }, junseo),
       ],
     },
+    // ── 그룹 홈 분류 확인용. 이긴 후보 하나씩만 둔다 —
+    //    PlanSummary.confirmed 가 실제 조인과 같은 모양으로 채워지기만 하면 된다.
+    [PLAN.resolvedSoon]: {
+      plan: plans[8],
+      options: [
+        option(id('461'), PLAN.resolvedSoon, '연남 국밥집', { likes: 3, dislikes: 0, myVote: 1 }, me, {
+          place_name: '연남 국밥집',
+          road_address: '마포구 동교로 245',
+          category_name: '음식점 > 한식 > 국밥',
+        }),
+      ],
+    },
+    [PLAN.resolvedFar]: {
+      plan: plans[9],
+      options: [
+        option(id('462'), PLAN.resolvedFar, '제주 애월', { likes: 4, dislikes: 0, myVote: 1 }, jimin, {
+          place_name: '제주 애월 게스트하우스',
+          road_address: '제주시 애월읍 애월로 1',
+          category_name: '여행 > 숙박 > 게스트하우스',
+        }),
+      ],
+    },
+    // 장소 정보가 없는 확정 — 카드에 주소 줄이 없고 제목만 서는 모양을 함께 본다.
+    [PLAN.resolvedUndated]: {
+      plan: plans[10],
+      options: [
+        option(id('463'), PLAN.resolvedUndated, '떡볶이', { likes: 2, dislikes: 1, myVote: 1 }, haneul),
+      ],
+    },
+    [PLAN.resolvedPast]: {
+      plan: plans[11],
+      options: [
+        option(id('464'), PLAN.resolvedPast, '합정 초밥', { likes: 2, dislikes: 0, myVote: 1 }, junseo, {
+          place_name: '합정 초밥',
+          road_address: '마포구 양화로 45',
+          category_name: '음식점 > 일식 > 초밥',
+        }),
+      ],
+    },
+    [PLAN.resolvedPastOlder]: {
+      plan: plans[12],
+      options: [
+        option(id('465'), PLAN.resolvedPastOlder, '연희동 브런치', { likes: 3, dislikes: 0, myVote: null }, jimin, {
+          place_name: '연희동 브런치',
+          road_address: '서대문구 연희로 11길 4',
+          category_name: '음식점 > 양식 > 브런치',
+        }),
+      ],
+    },
+
     // 후보가 아예 없이 마감된 경우 — 배너 보조문이 "후보가 하나도 없이 마감됐어요"
     [PLAN.noWinner]: { plan: plans[5], options: [] },
     [PLAN.cancelled]: {
@@ -485,7 +592,7 @@ export function buildFixtures(myId: string): Fixtures {
   ];
 
   // 목업에서 내가 방장인 그룹이 둘이라 2 로 둔다.
-  const quota: GroupQuota = { used: 2, allowed: 5 };
+  const quota: GroupQuota = { used: 2, allowed: 3 };
 
   return { groups, quota, membersByGroup, plansByGroup, detailByPlan, events, notifications };
 }
