@@ -138,6 +138,16 @@ function PlaceOption({ planId, searchable }: { planId: string; searchable: boole
           </Card>
         ))}
 
+        {/*
+          카카오 로컬 API 의 이용 조건이라 디자인 판단으로 지우면 안 됩니다.
+          장소 데이터를 화면에 내보내는 지점이 여기라 여기에만 답니다 — 확정 카드나
+          후보 목록에 보이는 주소는 사용자가 여기서 고른 한 건이 따라간 것입니다.
+          ink.subtle 이 아니라 ink.muted 인 이유는 읽어야 하는 글자이기 때문입니다.
+        */}
+        {results.length > 0 ? (
+          <Text className="px-1 text-xs text-ink-muted">장소 정보 제공: 카카오</Text>
+        ) : null}
+
         <View className="gap-3 rounded-2xl border border-surface-border bg-surface p-4">
           <Text className="text-sm font-semibold text-ink">
             {searchable ? '직접 적어도 돼요' : '후보 적기'}
