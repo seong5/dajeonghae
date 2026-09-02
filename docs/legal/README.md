@@ -84,6 +84,12 @@ Notion 공개 페이지는 이 파일을 붙여넣은 **게시본**입니다.
 | 위치 · 광고 식별자 미수집 | `package.json` 에 `expo-location` · 분석 SDK 없음 |
 | 사진첩 · 카메라는 프로필 사진과 모임 대표 사진에만 | `app.json` 의 `expo-image-picker` 플러그인 문구 · `src/hooks/usePickImage.ts` (권한을 쓰는 유일한 곳). **용도를 하나 더 늘리면 `privacy.md` 2장을 반드시 같이 고칠 것** |
 | 탈퇴 시 삭제/유지 목록 | `supabase/migrations/20260818071220_delete_account.sql` |
+| 모임 개수 상한 3개 · 인원 상한 10명 (`terms.md` 제6조 4·5항) | `private.group_create_limit()` · `enforce_group_member_limit` (`20260901065303_group_member_limit.sql`). **한 번 어긋난 적이 있습니다** — 5→3 으로 바꾸면서 약관을 못 고쳐 2026-09-02 까지 「현재 5개」로 남아 있었습니다 |
+| 신고 사유 7종 (`terms.md` 제8조의2 1항 · `privacy.md` 1-2) | `reports.reason` 의 CHECK 제약 (`20260902060000_moderation.sql`) |
+| 차단은 단방향 · 표시에만 영향 (`terms.md` 제9조의2 · `privacy.md` 3장) | `blocked_users` 에 `blocked_id = auth.uid()` 로 읽는 정책을 두지 않은 것, 그리고 투표·확정 경로가 차단을 참조하지 않는 것 |
+| 신고 사본이 대상 삭제 후에도 남음 (`privacy.md` 5장) | `reports` 의 대상 외래키가 전부 `on delete set null` + `snapshot jsonb`. **`cascade` 로 바꾸면 문서가 거짓말이 됩니다** |
+| 금칙어 자동 차단 (`terms.md` 제8조의2 3항) | `private.banned_words` + `public.reject_banned_words()` 트리거 (`20260902060300_banned_words.sql`) |
+| **약관 버전** (`terms.md` 상단 · 개정 이력) | `src/lib/legal.ts` 의 `TERMS_VERSION`. 앱이 이 값을 `profiles.terms_version` 에 기록하므로 **둘이 어긋나면 존재하지 않는 버전에 동의를 받게 됩니다** |
 
 **마지막 항목이 가장 깨지기 쉽습니다.** 문서가 "모임 · 정하기 · 후보 · 모임 일정은
 남고 만든 사람만 「알 수 없음」이 된다" 고 약속하는 근거는 네 외래키가 전부

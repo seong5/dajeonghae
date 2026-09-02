@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, Text, View } from 'react-native';
 
@@ -6,7 +7,7 @@ import { Avatar, Button, Card, Field, Screen } from '@/components/ui';
 import { usePickImage } from '@/hooks/usePickImage';
 import { describePushAvailability } from '@/hooks/usePushRegistration';
 import { disableFixtures, enableFixtures, fixtureMode } from '@/lib/fixtures';
-import { PRIVACY_URL, TERMS_URL, openLegal } from '@/lib/legal';
+import { PRIVACY_URL, TERMS_URL, openLegal, openSupportMail } from '@/lib/legal';
 import { useAuthStore } from '@/stores/authStore';
 import { useEventStore } from '@/stores/eventStore';
 import { useGroupStore, type GroupQuota } from '@/stores/groupStore';
@@ -14,6 +15,7 @@ import { useNotificationStore } from '@/stores/notificationStore';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const profile = useAuthStore((state) => state.profile);
   const email = useAuthStore((state) => state.session?.user.email);
   const myId = useAuthStore((state) => state.session?.user.id);
@@ -270,6 +272,13 @@ export default function ProfileScreen() {
           onPress={() => void Linking.openSettings()}
           last={false}
         />
+        <MenuRow
+          label="차단한 사용자"
+          onPress={() => router.push('/blocked')}
+          last={false}
+        />
+        {/* App Store 지침 1.2 는 UGC 앱에 개발자 연락처 게시를 요구한다. */}
+        <MenuRow label="문의하기" onPress={openSupportMail} last={false} />
         <MenuRow
           label="이용약관"
           onPress={TERMS_URL ? () => openLegal(TERMS_URL) : undefined}

@@ -255,6 +255,8 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       .select()
       .single();
 
+    // P0002 = 금칙어. DB 문구를 그대로 올린다 (아래 updatePlan 도 같다).
+    if (error?.code === 'P0002') throw new Error(error.message);
     if (error) throw new Error('정하기를 만들지 못했어요');
 
     await get().fetchPlans(input.groupId);
@@ -336,6 +338,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
     if (Object.keys(next).length === 0) return;
 
     const { error } = await supabase.from('decision_plans').update(next).eq('id', planId);
+    if (error?.code === 'P0002') throw new Error(error.message);
     if (error) throw new Error('정하기를 고치지 못했어요');
 
     await Promise.all([get().fetchPlans(groupId), get().fetchPlanDetail(planId)]);
@@ -592,9 +595,12 @@ function toOptionRow(userId: string, input: AddOptionInput) {
   };
 }
 
-function optionInsertError(error: { code?: string }): Error {
+function optionInsertError(error: { code?: string; message?: string }): Error {
   // 같은 plan 에 같은 장소를 두 번 올리면 유니크 인덱스에 걸린다.
   if (error.code === '23505') return new Error('이미 올라온 후보예요');
+  // P0002 는 금칙어 트리거다 (20260902060300_banned_words.sql).
+  // DB 가 한국어로 말해 주므로 그대로 올린다 — 아래 문구로 뭉개면 마감된 줄 안다.
+  if (error.code === 'P0002' && error.message) return new Error(error.message);
   // RLS 가 막았다면 대개 마감된 투표다.
   return new Error('후보를 등록하지 못했어요. 이미 마감된 정하기일 수 있어요.');
 }

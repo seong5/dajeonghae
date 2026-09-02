@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, Field } from '@/components/ui';
-import { useAuthStore } from '@/stores/authStore';
+import { Button, Checkbox, Field } from '@/components/ui';
+import { PRIVACY_URL, TERMS_URL, openLegal } from '@/lib/legal';
+import { markTermsAgreed, useAuthStore } from '@/stores/authStore';
 
 // ============================================================
 // 이메일 로그인 · 가입.
@@ -13,6 +14,11 @@ import { useAuthStore } from '@/stores/authStore';
 // 폼만 둡니다.
 //
 // Screen 에는 KeyboardAvoidingView 가 없어서 골격을 직접 짭니다.
+//
+// 가입 모드에만 무관용 정책 동의 체크박스를 둡니다. 로그인 화면에서 이미 한 번
+// 받지만(login.tsx 의 ConsentNote), **계정이 실제로 만들어지는 순간**은 여기라
+// 동의도 여기서 다시 확인합니다. 로그인 모드에는 두지 않습니다 — 이미 동의한
+// 사람에게 매번 다시 물을 이유가 없습니다.
 // ============================================================
 
 type Mode = 'signIn' | 'signUp';
@@ -27,15 +33,19 @@ export default function EmailScreen() {
   const [password, setPassword] = useState('');
   const [nickname, setNickname] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState(false);
 
   const isSignUp = mode === 'signUp';
   const canSubmit =
-    email.trim().length > 0 && password.length > 0 && (!isSignUp || nickname.trim().length > 0);
+    email.trim().length > 0 &&
+    password.length > 0 &&
+    (!isSignUp || (nickname.trim().length > 0 && agreed));
 
   const handleSubmit = async () => {
     setError(null);
     try {
       if (isSignUp) {
+        markTermsAgreed();
         await signUpWithEmail(email, password, nickname);
       } else {
         await signInWithEmail(email, password);
@@ -49,6 +59,8 @@ export default function EmailScreen() {
   const switchMode = () => {
     setMode(isSignUp ? 'signIn' : 'signUp');
     setError(null);
+    // 모드를 오갈 때 체크가 남아 있으면 "동의한 적 없는데 체크돼 있다" 가 된다.
+    setAgreed(false);
   };
 
   return (
@@ -97,6 +109,35 @@ export default function EmailScreen() {
           {error ? (
             <View className="rounded-xl border border-brand-200 bg-brand-50 p-3">
               <Text className="text-sm leading-5 text-brand-700">{error}</Text>
+            </View>
+          ) : null}
+
+          {isSignUp ? (
+            <View className="px-0.5 py-1">
+              <Checkbox
+                checked={agreed}
+                onChange={setAgreed}
+                accessibilityLabel="이용약관과 개인정보 처리방침, 불쾌한 콘텐츠 무관용 원칙에 동의"
+              >
+                <Text className="text-[12px] leading-[19px] text-ink-muted">
+                  <Text
+                    className="underline"
+                    accessibilityRole="link"
+                    onPress={TERMS_URL ? () => openLegal(TERMS_URL) : undefined}
+                  >
+                    이용약관
+                  </Text>
+                  과{' '}
+                  <Text
+                    className="underline"
+                    accessibilityRole="link"
+                    onPress={PRIVACY_URL ? () => openLegal(PRIVACY_URL) : undefined}
+                  >
+                    개인정보 처리방침
+                  </Text>
+                  에 동의해요. 욕설·혐오·선정적인 내용과 괴롭힘에는 무관용 원칙이 적용돼요.
+                </Text>
+              </Checkbox>
             </View>
           ) : null}
 
