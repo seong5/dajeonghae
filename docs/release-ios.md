@@ -11,15 +11,71 @@
 
 절차보다 이게 먼저입니다. **아래가 남아 있는 한 빌드를 올려도 심사에서 돌아옵니다.**
 
+> **2026-09-02 — 첫 제출이 「지침 2.1 Information Needed」로 반려됐습니다.**
+> 앱에 문제가 발견된 것이 아니라, 심사 이력이 적은 신규 개발자 계정이라 애플이 자료를
+> 더 요구한 것입니다. 새 빌드가 아니라 **App Store Connect 답장으로 자료를 제출**하면
+> 됩니다. **답변 원고와 보내는 곳은 `docs/appstore-review-reply.md`** 에 있습니다.
+> 요구 목록에 **"user-generated content, including the required content reporting and
+> blocking mechanisms"** 가 들어 있어서, 답변만 보내면 다음 라운드에 **지침 1.2** 로
+> 다시 반려될 상황이었습니다. 그래서 아래 「지침 1.2 대응」을 먼저 구현했습니다.
+
 | ⛔ | 무엇 | 근거 | 심사 지침 |
 | --- | --- | --- | --- |
-| 1 | **장소 검색이 502.** `KAKAO_REST_API_KEY` 시크릿이 없습니다 — 핵심 기능이 죽은 상태 | `supabase/functions/kakao-search/index.ts:135` | 2.1 |
-| 2 | **푸시가 한 번도 발송된 적 없습니다.** `dispatch-notifications` 미배포 + `private.runtime_config` 비어 있음 | `PROGRESS.md` 「푸시 · 기타」 | — (스토어 설명과 어긋남) |
-| 3 | **Supabase Redirect URLs 에 `exp://**` 가 남아 있습니다.** Expo Go 개발용 | `README.md` 「3-1. 카카오 로그인」 | — (보안) |
+| 1 | **신고·차단 마이그레이션이 원격 DB 에 없습니다.** `supabase db push` 를 아직 안 했습니다 | 원격 `schema_migrations` 최신이 `20260901065303_group_member_limit` | 1.2 |
+| 2 | **Supabase Redirect URLs 에 `exp://**` 가 남아 있습니다.** Expo Go 개발용 | `README.md` 「3-1. 카카오 로그인」 | — (보안) |
 
-⛔1 은 **아직 한 번도 눌러 보지 않은 상태**입니다 — `function_edge_logs` 에 `kakao-search`
-호출 기록이 0건입니다. 시크릿을 넣은 뒤 **실기기에서 후보 등록 → 장소 검색을 한 번**
-해 보고, 로그에 200 이 찍히면 이 줄을 지우세요.
+**⛔1 이 지금 가장 위험합니다.** 애플이 2.1 답변으로 요구한 바로 그 신고·차단이
+**심사자 손에서 전부 실패**합니다. 2026-09-02 확인 기준 원격에 `reports`·`blocked_users`
+테이블이 없고, `profiles` 는 아직 `id · nickname · avatar_url · created_at · updated_at`
+다섯 컬럼뿐입니다 — 그래서:
+
+- `src/stores/moderationStore.ts:113` 의 `rpc('submit_report', …)` → **함수 없음**
+- 같은 파일 `:78` · `:139` · `:168` 의 `blocked_users` 조회·삽입·삭제 → **테이블 없음**
+- `src/stores/authStore.ts:355` · `:445` 의 동의 기록 → **컬럼 없음** (로그인 흐름이 깨집니다)
+
+지금 TestFlight 에 올라가 있는 빌드는 `b15001c` **이전** 것이라 이 코드가 아예 없어서
+멀쩡히 돕니다. 그게 「되는데?」의 정체이지 문제가 없다는 뜻이 아닙니다.
+
+순서: **`supabase db push` → 새 빌드 → 실기기에서 신고·차단·동의 체크박스를 실제로 눌러
+확인 → 그 다음에 심사 답장.**
+
+### ✅ 지침 1.2 (User-Generated Content) 대응 (2026-09-02)
+
+애플이 UGC 앱에 요구하는 다섯 가지입니다. **심사 답변과 영상에서 이 경로를 그대로 보여 주세요.**
+
+> ⚠️ **아래는 코드에만 있고 원격 DB 에는 아직 없습니다** (⛔1). `supabase db push` 전에는
+> 표의 어느 경로도 실제로 동작하지 않습니다 — 시연 영상을 먼저 찍으려 하지 마세요.
+
+| 요건 | 어디에 있나 | 화면 경로 |
+| --- | --- | --- |
+| 1. 불쾌한 콘텐츠 무관용 정책에 **이용자가 동의** | 로그인·가입 화면의 체크박스. 체크 전에는 카카오·Apple·이메일 **세 경로가 모두 잠깁니다.** 동의 시각·버전은 `profiles.terms_agreed_at`·`terms_version` 에 남습니다 | 앱 실행 → 로그인 화면 |
+| 2. 부적절한 콘텐츠 **필터링** | 서버가 등록 단계에서 거부합니다. `private.banned_words` + `reject_banned_words()` 트리거 — 후보·정하기·일정·모임 이름·닉네임 | 후보 이름에 욕설을 넣고 등록 |
+| 3. **신고** + 24시간 내 조치 | `submit_report()` RPC. 신고하면 **그 자리에서 신고자 화면에서 사라집니다.** 방장·정하기 생성자가 그 후보를 바로 지울 수도 있습니다 | 정하기 → 후보 카드 ⋯ → 「신고하기」 |
+| 4. 학대하는 이용자 **차단** | `blocked_users`. 차단하면 그 사람의 후보·이름·사진이 나에게만 가려집니다(투표 결과는 그대로) | 모임 정보 → 멤버 ⋯ → 「차단하기」 / 해제는 마이 → 「차단한 사용자」 |
+| 5. 개발자 **연락처 게시** | 「마이」 탭 「문의하기」(`mailto:`) + 개인정보 처리방침 8장 | 마이 → 문의하기 |
+
+구현 근거: `supabase/migrations/20260902060000_moderation.sql` ·
+`…060100_moderate_options.sql` · `…060200_terms_consent.sql` · `…060300_banned_words.sql`,
+약관 제8조의2 · 제9조의2.
+
+운영자 조치는 화면 없이 SQL Editor 로 합니다 —
+`select * from public.reports where status = 'pending' order by created_at;` 로 확인하고,
+콘텐츠를 지운 뒤 `status` 를 `actioned` 로 바꿉니다. 게시자 정지는 Supabase Auth 의
+**Ban user**(`ban_duration`)로 하며, 이 앱은 RLS 가 전부 `to authenticated` 라 정지 즉시
+아무것도 할 수 없게 됩니다.
+
+### ✅ 해결된 것 (2026-09-02)
+
+⛔ 로 적혀 있던 두 개는 실제 서버 상태를 찍어 보니 이미 해결돼 있었습니다.
+**여기 근거를 남겨 두는 이유는, 낡은 ⛔ 때문에 멀쩡한 것을 다시 고치려 들었기 때문입니다.**
+
+| 무엇 | 확인한 근거 |
+| --- | --- |
+| 장소 검색 502 | **해결.** `KAKAO_REST_API_KEY` 시크릿이 들어갔습니다. `function_edge_logs` 에 `kakao-search`(`942db943…`) **200** 기록(마지막 `2026-09-02 06:54:51Z`), TestFlight 에서 후보 등록 → 장소 검색이 실제로 됩니다 |
+| 푸시 미발송 | **해결.** `dispatch-notifications` 배포됨 · `private.runtime_config` 2행 · cron 3개(`dajeonghae_resolve_due_plans` · `_closing_soon` · `_dispatch_push`) 등록 · `notification_queue` 42건 중 **8건 발송**(마지막 `closing_soon` `2026-09-02 06:56:01Z`). **TestFlight 실기기에서 수신까지 확인했습니다** |
+
+`new_option` 만 8건 쌓인 채 발송 0건입니다. 등록된 푸시 토큰이 1개뿐이라(프로필 5명)
+**수신자에게 토큰이 없어서**일 가능성이 큽니다 — 단정하지 말고 새 빌드 테스트 때 함께 보세요.
 
 ### ✅ 해결된 것 (2026-08-31)
 
@@ -46,8 +102,8 @@
 - [ ] `npm i -g eas-cli` → `eas login`.
       ✅ `extra.eas.projectId` 는 **이미 채워져 있습니다** (`app.json`, `237c3a41-…`).
       `PROGRESS.md` 의 「`eas init` 으로 채우기」는 이미 해결된 항목입니다.
-- [ ] `supabase` CLI — 아직 미설치입니다. `secrets set` 은 대시보드로도 되지만
-      Edge Function 배포(⛔5)에는 필요합니다.
+- [x] `supabase` CLI — 설치했습니다(2026-09-02, `brew install supabase/tap/supabase`).
+      Edge Function 배포와 시크릿은 끝났고, 남은 용도는 **`supabase db push`(⛔1)** 입니다.
 
 ---
 
@@ -158,19 +214,34 @@ eas env:exec production "node -e 'console.log(process.env.EXPO_PUBLIC_SUPABASE_U
 - [ ] SKU(내부 식별자, 아무 문자열), 기본 언어 **한국어**, 번들 ID `com.dajeonghae.app` 선택.
 - [ ] 카테고리 — **소셜 네트워킹** 또는 **라이프스타일**.
 - [ ] 연령 등급 설문 — 이용자 생성 콘텐츠(후보·모임 이름)가 있으므로 정직하게 답하세요.
+      「사용자 생성 콘텐츠가 있다」에 **예**, 그리고 **신고·차단 수단이 있다**고 답합니다
+      (0장 「지침 1.2 대응」 표가 근거입니다).
 - [ ] **스크린샷** — 6.9" iPhone(1320×2868) 이 필수. iPad 는 2장 「`supportsTablet`」 결정에 따름.
 - [ ] **Support URL 이 필수인데 아직 없습니다.** 약관·처리방침처럼 Notion 페이지를 하나 더
       만들어 문의 이메일(`greenbi0852@gmail.com`)을 안내하는 것이 가장 빠릅니다.
       ⚠️ **반드시 `…notion.site/…` 공개 주소**여야 합니다 — 편집용 `app.notion.com/p/…` 은
       워크스페이스 멤버만 열려서 심사자가 못 봅니다 (`docs/legal/README.md` 의 경고와 같은 함정).
+      **그 페이지에 신고·차단 안내도 함께 적으세요** — 지침 1.2 의 요건 5(개발자 연락처
+      게시)를 이 한 페이지로 겸할 수 있습니다.
 - [ ] **Privacy Policy URL** — ✅ 이미 있습니다. `src/lib/legal.ts` 의 `PRIVACY_URL` 과
       **같은 주소**를 넣으세요.
-- [ ] **심사 노트 + 데모 계정** — 이 앱은 RLS 가 전부 `to authenticated` 라 **로그인 없이는
-      아무것도 안 보입니다.** 이메일+비밀번호 계정을 반드시 제공하세요. 그리고:
-  - 그룹이 이미 있고 진행 중인 「정하기」가 있는 계정일 것
+- [ ] **심사 노트 + 데모 계정 2개** — 이 앱은 RLS 가 전부 `to authenticated` 라 **로그인 없이는
+      아무것도 안 보입니다.** 이메일+비밀번호 계정을 반드시 제공하세요.
+      **1개로는 부족합니다** — 신고·차단은 남의 게시물에만 되므로, 심사자가 그 흐름을 밟으려면
+      **같은 모임에 있고 서로의 후보가 보이는 계정 둘**이 필요합니다.
+  - A(심사자용) · B(신고·차단 대상역) 둘 다 이메일+비밀번호로 만들고 같은 모임에 넣을 것
+  - **B 가 올린 후보가 최소 하나** 있어야 A 가 신고·차단을 시연할 수 있음
   - 마감 처리가 **1분 주기 cron** 이므로, 심사자가 확정까지 볼 수 있게 마감이 가까운
     정하기를 하나 만들어 두고 그 사실을 노트에 적을 것
   - 초대코드로 참여하는 흐름을 볼 수 있게 코드도 함께 적을 것
+  - **신고·차단 경로를 노트에 그대로 적을 것** (0장 「지침 1.2 대응」 표의 화면 경로):
+    신고 = 정하기 → 후보 카드 ⋯ → 「신고하기」 /
+    차단 = 모임 정보 → 멤버 ⋯ → 「차단하기」 /
+    차단 해제 = 마이 → 「차단한 사용자」(`app/blocked.tsx`) /
+    계정 삭제 = 마이 → 「회원 탈퇴」
+  - 답변 원고 · 보내는 경로(해결 센터) · Notes 필드용 축약본은 전부
+    **`docs/appstore-review-reply.md`** 에 있습니다. **해결 센터 답장은 이번 라운드
+    심사자만 보므로, 같은 내용을 App Review Information 의 Notes 에도 넣어야 합니다**
 
 ---
 
@@ -183,7 +254,7 @@ eas env:exec production "node -e 'console.log(process.env.EXPO_PUBLIC_SUPABASE_U
 | 연락처 정보 — 이메일 | ✅ | 이메일 가입 · Apple(비공개 릴레이 포함) |
 | 연락처 정보 — 이름 | ✅ | 닉네임 (`profiles.nickname`) |
 | 사용자 콘텐츠 — 사진 | ✅ | 프로필 사진 · 모임 대표 이미지 (`avatars` · `group-images` 버킷) |
-| 사용자 콘텐츠 — 기타 | ✅ | 모임 · 정하기 · 후보 · 일정 |
+| 사용자 콘텐츠 — 기타 | ✅ | 모임 · 정하기 · 후보 · 일정 · **신고 내용(사유 · 설명 · 게시물 사본) · 차단 목록** |
 | 식별자 — 기기 ID | ✅ | Expo 푸시 토큰 (`push_tokens`) |
 | **위치** | ❌ | `package.json` 에 `expo-location` 없음. 좌표는 카카오로 **전송되지 않습니다** |
 | **광고 식별자 · 분석** | ❌ | 분석 SDK 없음 |
