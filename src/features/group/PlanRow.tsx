@@ -1,7 +1,9 @@
 import { Text, View } from 'react-native';
 
 import { Card, PlanStatusBadge } from '@/components/ui';
+import { maskedTitle } from '@/features/moderation';
 import { formatDateTime, formatTimeLeftSentence } from '@/lib/format';
+import { useModerationStore } from '@/stores/moderationStore';
 import type { PlanSummary } from '@/stores/planStore';
 
 // ============================================================
@@ -9,6 +11,10 @@ import type { PlanSummary } from '@/stores/planStore';
 //
 // 확정 카드가 "답" 이라면 이쪽은 "질문" 입니다. 제목과 상태, 그리고 한 줄짜리 사정만
 // 보여 주고 나머지는 열어서 봅니다.
+//
+// 만든 사람을 차단했으면 **제목만** 가립니다. 행을 통째로 감추면 그 정하기에
+// 투표할 길이 없어져 결과에서 배제되는데, 차단은 내 시야를 정리하는 것이지
+// 모임의 결정에서 빠지는 것이 아닙니다 (moderationStore 머리말).
 // ============================================================
 
 interface PlanRowProps {
@@ -19,15 +25,19 @@ interface PlanRowProps {
 }
 
 export function PlanRow({ plan, onPress, muted = false }: PlanRowProps) {
+  const blocked = useModerationStore((state) => state.isBlocked(plan.created_by));
+
   return (
     <Card onPress={onPress}>
       <View className="gap-2">
         <View className="flex-row items-center gap-2">
           <Text
-            className={`flex-1 text-base font-bold ${muted ? 'text-ink-muted' : 'text-ink'}`}
+            className={`flex-1 text-base font-bold ${
+              muted || blocked ? 'text-ink-muted' : 'text-ink'
+            }`}
             numberOfLines={2}
           >
-            {plan.title}
+            {maskedTitle(plan.title, blocked, '정하기')}
           </Text>
           <PlanStatusBadge status={plan.status} />
         </View>

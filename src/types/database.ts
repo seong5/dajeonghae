@@ -41,6 +41,10 @@ export type Database = {
           id: string;
           nickname: string;
           avatar_url: string | null;
+          /** 무관용 정책에 동의한 시각. 로그인 화면 체크박스가 채운다. */
+          terms_agreed_at: string | null;
+          /** 동의한 약관 버전 (src/lib/legal.ts 의 TERMS_VERSION). */
+          terms_version: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -48,6 +52,8 @@ export type Database = {
           id: string;
           nickname: string;
           avatar_url?: string | null;
+          terms_agreed_at?: string | null;
+          terms_version?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -55,6 +61,8 @@ export type Database = {
           id?: string;
           nickname?: string;
           avatar_url?: string | null;
+          terms_agreed_at?: string | null;
+          terms_version?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -538,6 +546,78 @@ export type Database = {
           },
         ];
       };
+
+      // ── 신고 · 차단 (20260902060000_moderation.sql) ──────────
+      //
+      // reports 는 SELECT 정책만 있고 쓰기는 submit_report() 하나뿐이다.
+      // 그래서 Insert/Update 를 never 로 둔다 — 직접 insert 하는 코드가
+      // 컴파일 단계에서 걸리게 하려는 것이다.
+      reports: {
+        Row: {
+          id: string;
+          reporter_id: string;
+          target_type: ReportTargetType;
+          option_id: string | null;
+          plan_id: string | null;
+          event_id: string | null;
+          group_id: string | null;
+          target_user_id: string | null;
+          author_id: string | null;
+          reason: ReportReason;
+          detail: string | null;
+          /** 신고 시점의 원문. 대상이 지워져도 남는다. */
+          snapshot: Json;
+          status: ReportStatus;
+          handled_at: string | null;
+          handled_note: string | null;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'reports_reporter_id_fkey';
+            columns: ['reporter_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+
+      blocked_users: {
+        Row: {
+          blocker_id: string;
+          blocked_id: string;
+          /** 차단 당시의 이름. 그 모임을 나가면 profiles 를 못 읽으므로 필요하다. */
+          nickname_snapshot: string | null;
+          created_at: string;
+        };
+        Insert: {
+          blocker_id: string;
+          blocked_id: string;
+          nickname_snapshot?: string | null;
+          created_at?: string;
+        };
+        /** UPDATE 정책이 없다 — 차단은 켜고 끄는 것뿐이라 고칠 값이 없다. */
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: 'blocked_users_blocker_id_fkey';
+            columns: ['blocker_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'blocked_users_blocked_id_fkey';
+            columns: ['blocked_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
 
     Views: {
@@ -635,6 +715,16 @@ export type Database = {
         Args: Record<string, never>;
         Returns: undefined;
       };
+      /** 신고 접수. reports 에 직접 insert 할 길이 없으므로 이것이 유일한 창구다. */
+      submit_report: {
+        Args: {
+          p_target_type: ReportTargetType;
+          p_target_id: string;
+          p_reason: ReportReason;
+          p_detail?: string | null;
+        };
+        Returns: string;
+      };
     };
 
     Enums: Record<never, never>;
@@ -660,6 +750,16 @@ export type NotificationKind =
   | 'resolved'
   | 'tie';
 export type NotificationStatus = 'pending' | 'sent' | 'failed';
+export type ReportTargetType = 'option' | 'plan' | 'event' | 'group' | 'user';
+export type ReportReason =
+  | 'sexual'
+  | 'violence'
+  | 'hate'
+  | 'harassment'
+  | 'spam'
+  | 'privacy'
+  | 'other';
+export type ReportStatus = 'pending' | 'actioned' | 'dismissed';
 
 // ── 자주 쓰는 별칭 ────────────────────────────────────────────
 type PublicSchema = Database['public'];
@@ -679,3 +779,5 @@ export type Vote = Tables<'votes'>;
 export type CalendarEvent = Tables<'events'>;
 export type OptionVoteCounts = PublicSchema['Views']['option_vote_counts']['Row'];
 export type PlanVoteProgress = PublicSchema['Views']['plan_vote_progress']['Row'];
+export type Report = Tables<'reports'>;
+export type BlockedUser = Tables<'blocked_users'>;

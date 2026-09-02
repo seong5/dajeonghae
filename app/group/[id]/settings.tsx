@@ -7,10 +7,12 @@ import { CopyPill } from '@/components/CopyPill';
 import { GroupAvatar } from '@/components/GroupAvatar';
 import { ActionSheet, Avatar, Badge, Button, Field, type ActionSheetItem } from '@/components/ui';
 import { GroupInfoHeader, splitPlans } from '@/features/group';
+import { ReportSheet, displayNickname, type ReportTarget } from '@/features/moderation';
 import { usePickImage } from '@/hooks/usePickImage';
 import { fixtureMode } from '@/lib/fixtures';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore, type MemberWithProfile } from '@/stores/groupStore';
+import { useModerationStore } from '@/stores/moderationStore';
 import { usePlanStore } from '@/stores/planStore';
 
 // ============================================================
@@ -30,6 +32,12 @@ export default function GroupSettingsScreen() {
   const { id: groupId } = useLocalSearchParams<{ id: string }>();
 
   const myId = useAuthStore((state) => state.session?.user.id);
+
+  const blockUser = useModerationStore((state) => state.blockUser);
+  const isBlocked = useModerationStore((state) => state.isBlocked);
+  // 차단 목록이 바뀌면 멤버 줄의 이름도 다시 그려져야 한다.
+  useModerationStore((state) => state.blocked);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const group = useGroupStore((state) => state.getGroup(groupId));
   const members = useGroupStore((state) => state.membersByGroup[groupId]);
   const fetchMembers = useGroupStore((state) => state.fetchMembers);
@@ -236,9 +244,58 @@ export default function GroupSettingsScreen() {
     // 되돌릴 수 없는 행동 직전이 이걸 알릴 유일한 자리다.
     const createdByMe = !!group?.created_by && group.created_by === myId;
 
+    // 신고 · 차단은 멤버 누구나 쓸 수 있다. 방장 전용인 아래 둘보다 앞에 둔다 —
+    // 목록의 대부분을 차지하는 일반 멤버에게는 이 둘이 전부다.
+    //
+    // description 이 네 동작의 **결과**를 갈라 준다. 라벨만으로는 「차단」과
+    // 「내보내기」가 구별되지 않는다 (차단은 내 시야, 내보내기는 그룹의 구성).
+    const blocked = isBlocked(managing.user_id);
+
+    const common: ActionSheetItem[] = [
+      {
+        label: '신고하기',
+        icon: 'flag-outline',
+        description: '운영자가 24시간 안에 확인해요. 상대는 알 수 없어요.',
+        onPress: () => setReporting({ type: 'user', id: managing.user_id }),
+      },
+      blocked
+        ? {
+            label: '차단한 분이에요',
+            icon: 'eye-off-outline',
+            description: '차단은 「마이 → 차단한 사용자」에서 풀 수 있어요.',
+            onPress: () => router.push('/blocked'),
+          }
+        : {
+            label: '차단하기',
+            icon: 'eye-off-outline',
+            description: '이 분이 올린 후보와 이름이 나에게만 가려져요. 표는 그대로예요.',
+            onPress: async () => {
+              try {
+                await blockUser({
+                  id: managing.user_id,
+                  nickname: managing.profile?.nickname ?? null,
+                });
+              } catch (caught) {
+                Alert.alert('앗', caught instanceof Error ? caught.message : '실패했어요');
+              }
+            },
+            confirm: {
+              title: `${nickname}님을 차단할까요?`,
+              description:
+                '이 분이 올린 후보와 이름이 회원님께만 가려져요.\n' +
+                '상대는 알 수 없고, 투표 결과는 그대로예요.',
+              confirmLabel: '차단하기',
+            },
+          },
+    ];
+
+    if (!isOwner) return common;
+
     return [
+      ...common,
       {
         label: '방장 넘기기',
+        icon: 'swap-horizontal-outline',
         onPress: async () => {
           try {
             await transferOwnership(groupId, managing.user_id);
@@ -256,6 +313,8 @@ export default function GroupSettingsScreen() {
       },
       {
         label: '내보내기',
+        icon: 'exit-outline',
+        description: '이 모임에서 빠져요. 상대에게 보이고, 초대코드도 새로 만들어져요.',
         destructive: true,
         onPress: async () => {
           try {
@@ -276,7 +335,18 @@ export default function GroupSettingsScreen() {
         },
       },
     ];
-  }, [managing, groupId, transferOwnership, kickMember, group?.created_by, myId]);
+  }, [
+    managing,
+    groupId,
+    transferOwnership,
+    kickMember,
+    group?.created_by,
+    myId,
+    isOwner,
+    isBlocked,
+    blockUser,
+    router,
+  ]);
 
   const creator = group?.created_by
     ? list.find((member) => member.user_id === group.created_by)
@@ -430,7 +500,10 @@ export default function GroupSettingsScreen() {
                   key={member.user_id}
                   member={member}
                   isMe={member.user_id === myId}
-                  showActions={!!isOwner && member.user_id !== myId}
+                  // 나 말고는 누구나 ⋯ 를 쓴다. 방장 전용 항목은 시트 안에서 갈린다 —
+                  // 신고 · 차단은 일반 멤버에게도 필요하다 (App Store 지침 1.2).
+                  showActions={member.user_id !== myId}
+                  blocked={isBlocked(member.user_id)}
                   last={index === list.length - 1}
                   onManage={() => setManaging(member)}
                 />
@@ -442,6 +515,10 @@ export default function GroupSettingsScreen() {
             큰 버튼으로 화면 아래 고정돼 있던 것을 평범한 행으로 내렸다 —
             실수로 누를 일이 가장 큰 동작이 가장 누르기 쉬운 자리에 있었다.
           */}
+          {/* 모임 이름 · 소개 · 대표 사진은 방장만 쓴다. 신고할 길이 없으면
+              불편한 멤버에게 남는 선택지가 「나가기」뿐이다. */}
+          <ReportRow onPress={() => setReporting({ type: 'group', id: groupId })} />
+
           <DangerRow
             label={isOwner ? '그룹 삭제' : '그룹 나가기'}
             onPress={isOwner ? handleDelete : handleLeave}
@@ -452,10 +529,26 @@ export default function GroupSettingsScreen() {
       <ActionSheet
         visible={managing !== null}
         onClose={() => setManaging(null)}
-        title={managing?.profile?.nickname ?? '멤버'}
+        title={displayNickname(managing?.profile, isBlocked(managing?.user_id))}
         items={memberActions}
       />
+
+      <ReportSheet target={reporting} onClose={() => setReporting(null)} />
     </View>
+  );
+}
+
+/** 모임 신고 한 줄. 되돌릴 수 없는 동작은 아니라 DangerRow 와 색을 달리 한다. */
+function ReportRow({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      className="flex-row items-center gap-2.5 rounded-2xl border border-surface-border bg-surface px-4 py-4 active:bg-surface-sunken"
+    >
+      <Ionicons name="flag-outline" size={18} color="#6B7280" />
+      <Text className="flex-1 text-[15px] text-ink">이 모임 신고하기</Text>
+    </Pressable>
   );
 }
 
@@ -484,12 +577,15 @@ function MemberRow({
   member,
   isMe,
   showActions,
+  blocked,
   last,
   onManage,
 }: {
   member: MemberWithProfile;
   isMe: boolean;
   showActions: boolean;
+  /** 내가 차단한 사람. 이름과 사진을 가린다 (표시 계층에서만). */
+  blocked: boolean;
   last: boolean;
   onManage: () => void;
 }) {
@@ -498,29 +594,37 @@ function MemberRow({
   // 방장 표시와 "나" 표시를 한 칸에 몰아넣는다 (와이어프레임 "방장 · 나")
   const badge = isOwner ? (isMe ? '방장 · 나' : '방장') : isMe ? '나' : null;
 
+  // 차단하면 사진도 가려야 한다 — Avatar 에 uri 를 넘기지 않으면 이니셜로 떨어진다.
+  const name = displayNickname(member.profile, blocked);
+
   return (
     <View
       className={`flex-row items-center gap-3 px-4 py-3.5 ${
         last ? '' : 'border-b border-surface-border'
       }`}
     >
-      <Avatar nickname={member.profile?.nickname} uri={member.profile?.avatar_url} />
+      <Avatar nickname={name} uri={blocked ? null : member.profile?.avatar_url} />
 
-      <Text className="flex-1 text-[15px] font-semibold text-ink" numberOfLines={1}>
-        {member.profile?.nickname ?? '친구'}
+      <Text
+        className={`flex-1 text-[15px] font-semibold ${blocked ? 'text-ink-muted' : 'text-ink'}`}
+        numberOfLines={1}
+      >
+        {name}
       </Text>
+
+      {/* 뱃지와 ⋯ 는 함께 보인다. 이제 방장이 아닌 사람도 ⋯ 를 쓰므로
+          (신고 · 차단) 둘 중 하나만 그리면 「방장」 표시가 사라진다. */}
+      {badge ? <Badge label={badge} tone={isOwner ? 'brand' : 'neutral'} /> : null}
 
       {showActions ? (
         <Pressable
           onPress={onManage}
           hitSlop={12}
           accessibilityRole="button"
-          accessibilityLabel={`${member.profile?.nickname ?? '멤버'} 관리`}
+          accessibilityLabel={`${name} 관리`}
         >
           <Ionicons name="ellipsis-horizontal" size={19} color="#6B7280" />
         </Pressable>
-      ) : badge ? (
-        <Badge label={badge} tone={isOwner ? 'brand' : 'neutral'} />
       ) : null}
     </View>
   );

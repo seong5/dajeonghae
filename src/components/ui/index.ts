@@ -3,6 +3,7 @@ export { Avatar } from './Avatar';
 export { Badge, PlanStatusBadge, planStatusBadge } from './Badge';
 export { Button } from './Button';
 export { Card } from './Card';
+export { Checkbox } from './Checkbox';
 export { EmptyState, Loading } from './EmptyState';
 export { Field } from './Field';
 export { Screen, useBottomBarOffset } from './Screen';

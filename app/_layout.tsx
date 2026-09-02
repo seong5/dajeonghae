@@ -10,6 +10,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SetupNeeded } from '@/components/SetupNeeded';
+import { useModeration } from '@/hooks/useModeration';
 import { useNotificationRouting } from '@/hooks/useNotificationRouting';
 import { usePushRegistration } from '@/hooks/usePushRegistration';
 import { env } from '@/lib/env';
@@ -47,6 +48,8 @@ export default function RootLayout() {
   const signedIn = status === 'signedIn';
   usePushRegistration(signedIn);
   useNotificationRouting(signedIn);
+  // 신고·차단 목록. 후보·정하기·일정·이름 어디서나 필요해서 여기서 한 번만 읽는다.
+  useModeration(signedIn);
 
   if (!env.isConfigured) {
     return (
@@ -83,6 +86,7 @@ function RootStack({ signedIn, onboarded }: { signedIn: boolean; onboarded: bool
         />
         <Stack.Screen name="join" options={{ title: '초대코드로 참여', presentation: 'modal' }} />
         <Stack.Screen name="notifications" options={{ title: '알림' }} />
+        <Stack.Screen name="blocked" options={{ title: '차단한 사용자' }} />
         {/* 그룹 홈은 브랜드 색 머리를 상태바까지 끌어올린다 (features/group/GroupHeader). */}
         <Stack.Screen name="group/[id]/index" options={{ headerShown: false }} />
         {/* 그룹 정보도 상태 색을 상태바까지 올린다 (features/group/GroupInfoHeader). */}

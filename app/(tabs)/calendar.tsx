@@ -8,8 +8,10 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Badge, Button, Loading, Screen } from '@/components/ui';
 import { planOfEvent } from '@/features/calendar/eventTarget';
 import { MonthGrid, dayKey } from '@/features/calendar/MonthGrid';
+import { ReportSheet, maskedTitle, type ReportTarget } from '@/features/moderation';
 import { formatDayLabel, formatEventWhen, toDate } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
+import { useModerationStore } from '@/stores/moderationStore';
 import type { CalendarEvent } from '@/types/database';
 
 export default function CalendarScreen() {
@@ -17,6 +19,13 @@ export default function CalendarScreen() {
   const events = useEventStore((state) => state.events);
   const loading = useEventStore((state) => state.loading);
   const fetchMonth = useEventStore((state) => state.fetchMonth);
+
+  // 그룹 일정만 신고 대상이다. 개인 일정은 나만 보므로 신고할 상대가 없다.
+  const isBlocked = useModerationStore((state) => state.isBlocked);
+  const isHidden = useModerationStore((state) => state.isHidden);
+  useModerationStore((state) => state.blocked);
+  useModerationStore((state) => state.hidden);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
 
   // 확정된 약속에서 「열기」로 들어오면 그 날짜를 펴 놓는다 (features/plan/MeetAtCard).
   // 탭이라 화면이 살아 있는 채로 다시 들어올 수 있어서, 초기값만이 아니라 변화도 본다.
@@ -150,18 +159,29 @@ export default function CalendarScreen() {
                 </View>
               ) : null}
 
-              {selectedEvents.map((event) => (
-                <EventCard
-                  key={event.id}
-                  event={event}
-                  conflicting={conflicting.has(event.id)}
-                  onOpenPlan={openPlanOf(event)}
-                />
-              ))}
+              {selectedEvents.map((event) =>
+                // 신고한 일정은 그리지 않는다 (차단은 제목만 가린다).
+                isHidden('event', event.id) ? null : (
+                  <EventCard
+                    key={event.id}
+                    event={event}
+                    conflicting={conflicting.has(event.id)}
+                    blocked={isBlocked(event.owner_id)}
+                    onOpenPlan={openPlanOf(event)}
+                    onReport={
+                      event.group_id === null
+                        ? undefined
+                        : () => setReporting({ type: 'event', id: event.id })
+                    }
+                  />
+                ),
+              )}
             </>
           )}
         </ScrollView>
       )}
+
+      <ReportSheet target={reporting} onClose={() => setReporting(null)} />
 
       <View className="absolute bottom-6 right-5">
         <Pressable
@@ -206,21 +226,30 @@ function EmptyMonth({ failed = false, onAction }: { failed?: boolean; onAction: 
 function EventCard({
   event,
   conflicting,
+  blocked,
   onOpenPlan,
+  onReport,
 }: {
   event: CalendarEvent;
   conflicting: boolean;
+  /** 만든 사람을 내가 차단했다. 시간대는 남기고 제목만 가린다 — 겹침 감지가 뜻을 잃지 않게. */
+  blocked: boolean;
   /** 없으면 눌리지 않는다 — 갈 곳이 있는 일정에만 준다. */
   onOpenPlan?: () => void;
+  /** 그룹 일정만. 길게 눌러 신고한다 — 카드의 짧은 누름은 이미 정하기로 가는 데 쓰인다. */
+  onReport?: () => void;
 }) {
   const fromDecision = event.source === 'decision';
+  const title = maskedTitle(event.title, blocked, '일정');
 
   return (
     <Pressable
       onPress={onOpenPlan}
-      disabled={!onOpenPlan}
+      onLongPress={onReport}
+      disabled={!onOpenPlan && !onReport}
       accessibilityRole={onOpenPlan ? 'button' : undefined}
-      accessibilityLabel={onOpenPlan ? `${event.title} 정하기 보기` : undefined}
+      accessibilityLabel={onOpenPlan ? `${title} 정하기 보기` : undefined}
+      accessibilityHint={onReport ? '길게 누르면 신고할 수 있어요' : undefined}
       className={`flex-row gap-3.5 rounded-2xl border bg-surface p-4 ${
         conflicting ? 'border-brand-200' : 'border-surface-border'
       } ${onOpenPlan ? 'active:bg-surface-sunken' : ''}`}
@@ -239,11 +268,14 @@ function EventCard({
           {formatEventWhen(event.starts_at, event.ends_at, event.source)}
         </Text>
 
-        <Text className="text-base font-bold text-ink" numberOfLines={2}>
-          {event.title}
+        <Text
+          className={`text-base font-bold ${blocked ? 'text-ink-muted' : 'text-ink'}`}
+          numberOfLines={2}
+        >
+          {title}
         </Text>
 
-        {event.location_name ? (
+        {event.location_name && !blocked ? (
           <Text className="text-[13px] text-ink-muted" numberOfLines={1}>
             {event.location_name}
           </Text>
