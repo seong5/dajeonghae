@@ -171,6 +171,9 @@ export const useEventStore = create<EventState>((set) => ({
       .select()
       .single();
 
+    // P0002 는 금칙어 트리거다 (20260902060300_banned_words.sql).
+    // DB 가 한국어로 말해 주므로 그대로 올린다.
+    if (error?.code === 'P0002') throw new Error(error.message);
     if (error) throw new Error('일정을 만들지 못했어요');
 
     // 캘린더 화면의 겹침 감지가 "시작 시각순" 을 전제로 하므로 정렬을 유지한다.

@@ -277,6 +277,9 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       .select()
       .single();
 
+    // P0002 는 금칙어 트리거다. 여기서 갈라 두지 않으면 욕설을 썼는데
+    // "방장만 바꿀 수 있어요" 라는 엉뚱한 안내가 뜬다.
+    if (error?.code === 'P0002') throw new Error(error.message);
     // RLS 가 막으면 0행이 돌아오고 single() 이 에러를 낸다 — 방장이 아닌 경우다.
     if (error) throw new Error('그룹 정보를 바꾸지 못했어요. 방장만 바꿀 수 있어요.');
 

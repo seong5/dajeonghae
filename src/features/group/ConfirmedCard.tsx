@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/ui';
+import { maskedTitle } from '@/features/moderation';
 import {
   formatRelativeDay,
   formatTicketDate,
@@ -9,6 +10,7 @@ import {
   formatWeekday,
 } from '@/lib/format';
 import type { MemberWithProfile } from '@/stores/groupStore';
+import { useModerationStore } from '@/stores/moderationStore';
 import type { PlanSummary } from '@/stores/planStore';
 
 import { Numerals } from './Numerals';
@@ -22,6 +24,11 @@ import { planMeetAt } from './splitPlans';
 //
 // 상태 배지("정해졌어요")는 달지 않습니다 — 민트 테두리와 체크 표시가 이미 확정을
 // 말하고 있고, 오른쪽 「이틀 뒤」 꼬리표와 나란히 두면 서로를 흐립니다.
+//
+// 만든 사람을 차단했을 때 가리는 것은 **정하기 제목뿐**입니다. 확정된 장소와
+// 시각은 그대로 둡니다 — 이건 모임이 함께 내린 결정이고, 언제 어디서 만나는지는
+// 차단과 상관없이 알아야 합니다. 차단은 내 시야를 정리하는 것이지 약속에서
+// 빠지는 것이 아닙니다.
 // ============================================================
 
 interface ConfirmedCardProps {
@@ -34,17 +41,20 @@ export function ConfirmedCard({ plan, members, onPress }: ConfirmedCardProps) {
   // 그룹 홈이 「정해진 것 / 지난 것들」을 가르는 값과 같은 함수여야 한다 (splitPlans.ts).
   const meetAt = planMeetAt(plan);
 
+  const blocked = useModerationStore((state) => state.isBlocked(plan.created_by));
+  const title = maskedTitle(plan.title, blocked, '정하기');
+
   // datetime 은 후보 제목이 곧 날짜 문자열이라 머리와 겹친다. 그때는 플랜 제목을 쓴다.
   const what =
     plan.kind === 'datetime'
-      ? plan.title
-      : (plan.confirmed?.place_name ?? plan.confirmed?.title ?? plan.title);
+      ? title
+      : (plan.confirmed?.place_name ?? plan.confirmed?.title ?? title);
 
   const address = plan.confirmed?.road_address ?? plan.confirmed?.address ?? null;
   // 지난 약속의 꼬리표는 앞일처럼 민트로 두지 않는다.
   const past = meetAt ? new Date(meetAt).getTime() < Date.now() : false;
   // 시각이 없으면 제목이 민트 띠로 올라간다. 그때 아래에 또 쓰면 같은 말이 두 번이다.
-  const showWhat = meetAt !== null || what !== plan.title;
+  const showWhat = meetAt !== null || what !== title;
 
   return (
     <Pressable
@@ -66,7 +76,7 @@ export function ConfirmedCard({ plan, members, onPress }: ConfirmedCardProps) {
         ) : (
           // 시각을 아무도 정하지 않은 확정도 있다(장소만 고른 경우). 그때는 제목이 머리다.
           <Text className="flex-1 text-[15px] font-bold text-accent-700" numberOfLines={1}>
-            {plan.title}
+            {title}
           </Text>
         )}
 

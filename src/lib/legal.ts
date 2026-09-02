@@ -1,4 +1,5 @@
 import * as WebBrowser from 'expo-web-browser';
+import { Linking } from 'react-native';
 
 /**
  * 약관·개인정보 처리방침 웹 문서 주소.
@@ -18,6 +19,29 @@ import * as WebBrowser from 'expo-web-browser';
  */
 export const TERMS_URL = 'https://lively-sulfur-a39.notion.site/3c0a3d41f82e81839583cf569dc34e97';
 export const PRIVACY_URL = 'https://lively-sulfur-a39.notion.site/3c0a3d41f82e8134b4d6cdb06fdcef82';
+
+/**
+ * 이용자가 동의한 약관 버전. docs/legal/terms.md 상단의 버전과 같은 값이어야 한다.
+ *
+ * 약관 제3조가 「변경 시 7일 전 고지 + 계속 이용하면 동의」를 약속하는데, 어느 버전에
+ * 동의했는지 남기지 않으면 그 약속을 검증할 방법이 없다. 로그인 화면의 동의 체크박스가
+ * 이 값을 profiles.terms_version 에 적는다 (20260902060200_terms_consent.sql).
+ *
+ * 약관 본문을 실질적으로 고치면 여기도 올릴 것.
+ */
+export const TERMS_VERSION = '1.1.0';
+
+/**
+ * 문의처. App Store 지침 1.2 가 UGC 앱에 개발자 연락처 게시를 요구해서
+ * 「마이」 탭에도 내놓는다. docs/legal/privacy.md 8장의 주소와 같아야 한다.
+ */
+export const SUPPORT_EMAIL = 'greenbi0852@gmail.com';
+
+/** 문의 메일 앱을 연다. 메일 계정이 없는 기기도 있어 실패는 조용히 삼킨다. */
+export function openSupportMail() {
+  const subject = encodeURIComponent('다정해 문의');
+  void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${subject}`).catch(() => undefined);
+}
 
 /** 인앱 브라우저로 연다. 밖으로 튕겨 나가면 사용자가 돌아오지 않는다. */
 export function openLegal(url: string) {

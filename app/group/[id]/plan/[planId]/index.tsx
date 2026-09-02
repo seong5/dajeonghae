@@ -16,12 +16,19 @@ import {
   type ActionSheetItem,
 } from '@/components/ui';
 import { dayKey } from '@/features/calendar/MonthGrid';
+import {
+  HiddenCard,
+  ReportSheet,
+  displayNickname,
+  type ReportTarget,
+} from '@/features/moderation';
 import { MeetAtCard, PlanHeader, ResultBars, Toast, type ToastAction } from '@/features/plan';
 import { useRealtimePlan } from '@/hooks/useRealtimePlan';
 import { formatDateTime, toDate } from '@/lib/format';
 import { kakaoDirectionsUrl } from '@/lib/kakao';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore } from '@/stores/groupStore';
+import { useModerationStore } from '@/stores/moderationStore';
 import { REOPEN_NEEDS_DEADLINE, usePlanStore, type PlanOptionWithStats } from '@/stores/planStore';
 import type { DecisionPlan, VoteValue } from '@/types/database';
 
@@ -63,6 +70,17 @@ export default function PlanDetailScreen() {
   const [picking, setPicking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; action?: ToastAction } | null>(null);
+
+  // ── 신고 · 차단 ──
+  // isBlocked / isHidden 은 렌더 중에 불린다. blocked · hidden 을 함께 구독해야
+  // 목록이 바뀌었을 때 이 화면이 다시 그려진다 (selector 가 함수라 그것만으로는 안 된다).
+  const blockUser = useModerationStore((state) => state.blockUser);
+  const isBlocked = useModerationStore((state) => state.isBlocked);
+  const isHidden = useModerationStore((state) => state.isHidden);
+  useModerationStore((state) => state.blocked);
+  useModerationStore((state) => state.hidden);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const [optionMenu, setOptionMenu] = useState<PlanOptionWithStats | null>(null);
 
   useEffect(() => {
     if (!members) void fetchMembers(groupId).catch(() => undefined);
@@ -237,6 +255,10 @@ export default function PlanDetailScreen() {
     }).catch(() => undefined);
   };
 
+  // 신고해서 가려 둔 후보 수. 화면의 후보 수가 왜 다른지 알려 주는 데만 쓴다 —
+  // 득표와 확정은 서버가 세므로 여기서 뺀 것이 결과에 영향을 주지 않는다.
+  const hiddenOptionCount = options.filter((option) => isHidden('option', option.id)).length;
+
   // 상태에 따라 할 수 있는 보조 동작을 모은다. 비어 있으면 ⋯ 자체를 숨긴다.
   const menuActions: ActionSheetItem[] = [];
 
@@ -248,6 +270,59 @@ export default function PlanDetailScreen() {
   // 다만 후보가 아직 없으면 "후보 0개와 표 0개" 는 세지 않느니만 못하다.
   const voteCount = options.reduce((sum, option) => sum + option.likes + option.dislikes, 0);
   const stakes = options.length > 0 ? `후보 ${options.length}개와 표 ${voteCount}개` : null;
+
+  // ── 후보 카드의 ⋯ ──
+  //
+  // 신고 · 차단은 남의 후보에만, 지우기는 권한이 있을 때만. 셋 다 없으면
+  // (= 진행 중이 아닌 내 후보) 카드에서 ⋯ 자체를 숨긴다.
+  const optionActions: ActionSheetItem[] = [];
+  if (optionMenu) {
+    const mine = optionMenu.created_by === myId;
+    const author = optionMenu.created_by;
+    const authorName = optionMenu.creator?.nickname ?? '올린 분';
+
+    if (!mine) {
+      optionActions.push({
+        label: '신고하기',
+        icon: 'flag-outline',
+        description: '바로 가려 드리고, 운영자가 24시간 안에 확인해요.',
+        onPress: () => setReporting({ type: 'option', id: optionMenu.id }),
+      });
+
+      // 탈퇴한 사람(created_by 가 null)은 차단할 대상이 없다.
+      if (author && !isBlocked(author)) {
+        optionActions.push({
+          label: `${authorName}님 차단하기`,
+          icon: 'eye-off-outline',
+          description: '이 분이 올린 후보와 이름이 나에게만 가려져요. 표는 그대로예요.',
+          onPress: async () => {
+            try {
+              await blockUser({ id: author, nickname: optionMenu.creator?.nickname ?? null });
+            } catch (caught) {
+              Alert.alert('앗', caught instanceof Error ? caught.message : '실패했어요');
+            }
+          },
+          confirm: {
+            title: `${authorName}님을 차단할까요?`,
+            description:
+              '이 분이 올린 후보와 이름이 회원님께만 가려져요.\n' +
+              '상대는 알 수 없고, 투표 결과는 그대로예요.',
+            confirmLabel: '차단하기',
+          },
+        });
+      }
+    }
+
+    if (isOpen && (mine || canManage)) {
+      optionActions.push({
+        label: '후보 지우기',
+        icon: 'trash-outline',
+        description: '받은 표도 같이 사라져요.',
+        destructive: true,
+        onPress: () => handleDelete(optionMenu.id, optionMenu.created_by === null),
+      });
+    }
+  }
 
   // 취소한 사람의 이름은 이미 들고 있는 멤버 목록에서 찾는다 — 이것 하나 때문에
   // fetchPlanDetail 의 select 에 조인을 더할 일은 아니다.
@@ -315,6 +390,16 @@ export default function PlanDetailScreen() {
       icon: 'add-circle-outline',
       description: '새 정하기를 처음부터 시작해요.',
       onPress: () => router.push({ pathname: '/group/[id]/new-plan', params: { id: groupId } }),
+    });
+  }
+
+  // 신고는 상태와 무관하게 늘 있다. 내가 만든 정하기는 신고할 이유가 없으므로 뺀다.
+  if (plan.created_by !== myId) {
+    menuActions.push({
+      label: '정하기 신고',
+      icon: 'flag-outline',
+      description: '운영자가 24시간 안에 확인해요. 만든 분은 알 수 없어요.',
+      onPress: () => setReporting({ type: 'plan', id: planId }),
     });
   }
 
@@ -424,24 +509,33 @@ export default function PlanDetailScreen() {
                     selected={picked === option.id}
                     onSelect={() => setPicked(option.id)}
                   />
-                ) : (
+                ) : // 신고한 후보는 아예 그리지 않는다. 차단(접기)보다 강한 조치다.
+                isHidden('option', option.id) ? null : (
                   <OptionCard
                     key={option.id}
                     option={option}
                     variant={isOpen ? 'vote' : 'readonly'}
                     tied={tiedIds.has(option.id)}
-                    // 올린 사람이 탈퇴하면 created_by 가 null 이 되어 등록자도
-                    // 방장도 못 지우는 후보가 남는다. 그때만 관리자에게 연다
-                    // (RLS 「options: 주인 없는 후보는 정하기 관리자가 정리」와 같은 조건).
-                    canDelete={
-                      isOpen &&
-                      (option.created_by === myId || (option.created_by === null && canManage))
-                    }
+                    blocked={isBlocked(option.created_by)}
                     onVote={(value) => void handleVote(option.id, value)}
-                    onDelete={() => handleDelete(option.id, option.created_by === null)}
+                    // 할 수 있는 게 하나도 없으면 ⋯ 를 아예 숨긴다 —
+                    // 마감된 정하기에 올린 내 후보가 그렇다.
+                    onMenu={
+                      option.created_by !== myId ||
+                      (isOpen && (option.created_by === myId || canManage))
+                        ? () => setOptionMenu(option)
+                        : undefined
+                    }
                   />
                 ),
               )}
+
+              {/* 왜 후보 수가 화면과 다른지 말해 준다. 아무 설명 없이 사라지면 버그로 읽힌다. */}
+              {hiddenOptionCount > 0 ? (
+                <Text className="py-1 text-center text-xs text-ink-muted">
+                  신고해서 가려 둔 후보 {hiddenOptionCount}개는 보이지 않아요
+                </Text>
+              ) : null}
             </View>
           )}
 
@@ -510,6 +604,15 @@ export default function PlanDetailScreen() {
           raised={isOpen || pickMode || (isCancelled && canManage && !toast.action)}
         />
       ) : null}
+
+      <ActionSheet
+        visible={optionMenu !== null}
+        onClose={() => setOptionMenu(null)}
+        title={optionMenu?.title}
+        items={optionActions}
+      />
+
+      <ReportSheet target={reporting} onClose={() => setReporting(null)} />
 
       <ActionSheet
         visible={menuOpen}
@@ -605,18 +708,20 @@ function OptionCard({
   option,
   variant,
   tied = false,
-  canDelete = false,
+  blocked = false,
   onVote,
-  onDelete,
+  onMenu,
 }: {
   option: PlanOptionWithStats;
   variant: OptionVariant;
   tied?: boolean;
-  canDelete?: boolean;
+  /** 올린 사람을 내가 차단했다. 카드를 접고, 「보기」를 누르면 그대로 보여 준다. */
+  blocked?: boolean;
   onVote?: (value: VoteValue) => void;
-  onDelete?: () => void;
+  /** 신고 · 차단 · 지우기 시트를 연다. 셋 다 못 하면 undefined 라 ⋯ 가 안 나온다. */
+  onMenu?: () => void;
 }) {
-  return (
+  const card = (
     <Card>
       <View className="gap-3">
         <View className="flex-row items-start gap-2">
@@ -630,20 +735,22 @@ function OptionCard({
 
             <View className="mt-1 flex-row items-center gap-1.5">
               <Avatar
-                nickname={option.creator?.nickname}
-                uri={option.creator?.avatar_url}
+                nickname={displayNickname(option.creator, blocked)}
+                uri={blocked ? null : option.creator?.avatar_url}
                 size="sm"
               />
               <Text className="text-xs text-ink-subtle">
-                {option.creator?.nickname ?? '누군가'}님이 올림
+                {blocked ? displayNickname(option.creator, true) : (option.creator?.nickname ?? '누군가')}
+                님이 올림
               </Text>
             </View>
           </View>
 
-          {canDelete && onDelete ? (
-            // 아이콘 17px 만으로는 최소 터치 영역 44px 에 못 미쳐 hitSlop 으로 채운다.
-            <Pressable onPress={onDelete} hitSlop={14} accessibilityLabel="후보 지우기">
-              <Ionicons name="trash-outline" size={16} color="#898F9A" />
+          {onMenu ? (
+            // 아이콘 19px 만으로는 최소 터치 영역 44px 에 못 미쳐 hitSlop 으로 채운다.
+            // 휴지통 하나였던 자리다 — 신고 · 차단이 붙으면서 시트로 바뀌었다.
+            <Pressable onPress={onMenu} hitSlop={14} accessibilityLabel={`${option.title} 관리`}>
+              <Ionicons name="ellipsis-horizontal" size={19} color="#898F9A" />
             </Pressable>
           ) : null}
         </View>
@@ -667,6 +774,12 @@ function OptionCard({
       </View>
     </Card>
   );
+
+  // 차단은 카드를 **없애지 않는다.** 없애면 「후보 3개」인데 둘만 보이고,
+  // 그 후보가 확정되면 결과를 설명할 방법이 없다 (표는 그대로 세어진다).
+  if (!blocked) return card;
+
+  return <HiddenCard label="차단한 분이 올린 후보예요">{card}</HiddenCard>;
 }
 
 /** 동점일 때 방장이 고르는 라디오형 카드. 투표 카드와 레이아웃이 아예 달라 따로 둔다. */

@@ -8,6 +8,7 @@ import type { Session } from '@supabase/supabase-js';
 import { unregisterPushToken } from '@/hooks/usePushRegistration';
 import { env } from '@/lib/env';
 import { AVATAR_BUCKET, removeUploadedImage, uploadPublicImage } from '@/lib/imageUpload';
+import { TERMS_VERSION } from '@/lib/legal';
 import { startSessionAutoRefresh, supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
@@ -23,6 +24,22 @@ import type { Profile } from '@/types/database';
  * 한쪽만 고치면 애플 이름 채우기가 조용히 멈춘다.
  */
 const NICKNAME_FALLBACK = '친구';
+
+/**
+ * 로그인 화면에서 무관용 정책에 동의한 사실.
+ *
+ * 동의는 로그인 **전**에 받는데 profiles 행은 로그인 **후**에 생긴다. 스토어 상태로
+ * 두면 로그인 직후의 리렌더에 휩쓸리므로 모듈 지역 변수에 담아 두었다가,
+ * 프로필을 읽은 뒤 비어 있으면 채운다 (App Store 지침 1.2 의 첫 요건).
+ *
+ * 기록에 실패해도 로그인은 성공으로 둔다 — 다음 실행에서 다시 시도한다.
+ */
+let pendingConsent = false;
+
+/** 로그인 화면이 「동의하고 시작」을 눌렀을 때 부른다. */
+export function markTermsAgreed() {
+  pendingConsent = true;
+}
 
 /** OAuth 콜백이 돌아올 딥링크 주소. Supabase 대시보드에도 이 값을 등록해야 합니다. */
 export function getAuthRedirectUri(): string {
@@ -332,6 +349,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
     set({ profile: data });
+
+    // 아직 동의 기록이 없고 이번에 동의하고 들어왔다면 남긴다.
+    // 곁가지라 기다리지 않는다 — 실패해도 로그인은 이미 끝났다.
+    if (data && !data.terms_agreed_at && pendingConsent) {
+      void recordTermsConsent(userId);
+    }
   },
 
   updateNickname: async (nickname) => {
@@ -349,6 +372,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       .select()
       .single();
 
+    // P0002 는 금칙어 트리거다 (20260902060300_banned_words.sql).
+    // DB 가 한국어로 말해 주므로 그대로 올린다 — "이름을 바꾸지 못했어요" 로
+    // 뭉개면 사용자는 무엇을 고쳐야 할지 알 수 없다.
+    if (error?.code === 'P0002') throw new Error(error.message);
     if (error) throw new Error('이름을 바꾸지 못했어요');
     set({ profile: data });
   },
@@ -405,6 +432,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     });
   },
 }));
+
+/**
+ * 무관용 정책 동의 시각을 프로필에 남긴다.
+ *
+ * 한 번 남기면 pendingConsent 를 내려 다시 쓰지 않는다 — 재로그인할 때마다
+ * 시각이 갱신되면 "언제 처음 동의했는가" 를 잃는다.
+ */
+async function recordTermsConsent(userId: string) {
+  const { error } = await supabase
+    .from('profiles')
+    .update({ terms_agreed_at: new Date().toISOString(), terms_version: TERMS_VERSION })
+    .eq('id', userId);
+
+  if (error) {
+    // 다음 실행에서 다시 시도한다. 로그인을 막을 일은 아니다.
+    console.warn('약관 동의 기록을 남기지 못했어요', error.code, error.message);
+    return;
+  }
+  pendingConsent = false;
+}
 
 function requireConfigured() {
   if (!env.isConfigured) {
