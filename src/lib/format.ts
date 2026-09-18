@@ -82,6 +82,20 @@ export function formatRelativeDay(value: string | Date): string {
   return `${-days}일 지남`;
 }
 
+/**
+ * 오늘이거나 내일인가.
+ *
+ * 확정 화면이 「공유하기」와 「길찾기」 중 무엇을 앞세울지 가르는 데 쓴다. 두 버튼은
+ * 서로 다른 시점의 일이라서다 — 공유는 정해진 직후, 길찾기는 만나러 가는 날.
+ *
+ * formatRelativeDay 의 문자열을 비교해서 알아내지 않는다. 그러면 문구를 고치는 순간
+ * 버튼 색이 조용히 따라 바뀐다.
+ */
+export function isTodayOrTomorrow(value: string | Date): boolean {
+  const days = differenceInCalendarDays(toDate(value), new Date());
+  return days === 0 || days === 1;
+}
+
 /** 8월 11일 (월) 오후 7:30 ~ 9:30 — 같은 날이면 끝 시각만 짧게 */
 export function formatRange(start: string | Date, end: string | Date): string {
   const startDate = toDate(start);

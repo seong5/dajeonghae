@@ -38,8 +38,12 @@ export function ResultBars({
   return (
     <View className="gap-3">
       <View className="flex-row items-center gap-2">
+        {/* 「투표 결과」가 아니다. 바로 위 정렬 주석대로 이긴 후보가 최다 득표가 아닐 수
+            있는데(싫어요 최소 자동확정 · 방장의 동점 선택), 그때 이 제목이 「투표로
+            정해졌다」고 말하면 1위의 숫자가 아래보다 작은 화면이 거짓말이 된다.
+            「어떻게」는 세 경로를 다 덮는다. */}
         <Text className="text-sm font-bold text-ink" accessibilityRole="header">
-          투표 결과
+          어떻게 정해졌나
         </Text>
         <View className="flex-1" />
         <Text className="text-[12.5px] text-ink-muted">
@@ -70,7 +74,11 @@ function ResultRow({
   return (
     <View className="gap-[7px]">
       <View className="flex-row items-center gap-2">
-        <Avatar size="sm" nickname={option.creator?.nickname} uri={option.creator?.avatar_url} />
+        {/* 이 얼굴은 **후보를 올린 사람**이다. 득표 수와 같은 줄에 서 있어 그냥 두면
+            「이 사람이 표를 줬다」로 읽힌다. 라벨이 없으면 스크린리더는 아예 건너뛴다. */}
+        <View accessible accessibilityLabel={`${option.creator?.nickname ?? '알 수 없음'}님이 올림`}>
+          <Avatar size="sm" nickname={option.creator?.nickname} uri={option.creator?.avatar_url} />
+        </View>
         <Text
           className={`flex-1 text-[14.5px] ${won ? 'font-bold text-ink' : 'text-ink-muted'}`}
           numberOfLines={1}

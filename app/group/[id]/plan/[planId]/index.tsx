@@ -24,7 +24,7 @@ import {
 } from '@/features/moderation';
 import { MeetAtCard, PlanHeader, ResultBars, Toast, type ToastAction } from '@/features/plan';
 import { useRealtimePlan } from '@/hooks/useRealtimePlan';
-import { formatDateTime, toDate } from '@/lib/format';
+import { formatDateTime, isTodayOrTomorrow, toDate } from '@/lib/format';
 import { kakaoDirectionsUrl } from '@/lib/kakao';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore } from '@/stores/groupStore';
@@ -240,6 +240,11 @@ export default function PlanDetailScreen() {
   // confirm_plan_option 과 같은 규칙 — datetime 은 이긴 후보의 시각이 곧 약속 시각이다.
   const meetAt = plan.kind === 'datetime' ? (winner?.starts_at ?? plan.meet_at) : plan.meet_at;
   const directionsUrl = winner ? kakaoDirectionsUrl(winner) : null;
+
+  // 코랄(primary)은 이 화면에 하나뿐이어야 한다 — 그래야 다음에 할 일이 하나로 읽힌다.
+  // 다만 그 하나가 늘 「공유하기」일 이유는 없다. 공유는 정해진 직후에 할 일이고,
+  // 만나는 날이 되면 할 일은 길을 찾는 것이다. 그날이 오면 둘의 색을 맞바꾼다.
+  const goingToday = meetAt !== null && directionsUrl !== null && isTodayOrTomorrow(meetAt);
 
   const shareResult = () => {
     if (!winner) return;
@@ -469,7 +474,7 @@ export default function PlanDetailScreen() {
                     <ActionTile
                       icon="location-outline"
                       label="길찾기"
-                      tone="accent"
+                      tone={goingToday ? 'brand' : 'accent'}
                       // 브라우저가 안 열려도 앱이 죽으면 안 된다.
                       onPress={() =>
                         void WebBrowser.openBrowserAsync(directionsUrl).catch(() => undefined)
@@ -479,7 +484,7 @@ export default function PlanDetailScreen() {
                   <ActionTile
                     icon="share-outline"
                     label="공유하기"
-                    tone="brand"
+                    tone={goingToday ? 'accent' : 'brand'}
                     onPress={shareResult}
                   />
                 </View>
@@ -627,8 +632,11 @@ export default function PlanDetailScreen() {
 /**
  * 확정 화면의 큰 액션 두 개.
  *
- * 공유만 코랄(primary)입니다 — 이 화면에서 유일한 코랄 면이라 다음에 할 일이 하나로 읽힙니다.
- * 길찾기는 민트로, 확정을 나타내는 색 안에 머무릅니다.
+ * **둘 중 하나만 코랄(primary)입니다** — 이 화면에서 유일한 코랄 면이라 다음에 할 일이
+ * 하나로 읽힙니다. 나머지 하나는 민트로, 확정을 나타내는 색 안에 머무릅니다.
+ *
+ * 어느 쪽이 코랄인지는 **날짜가 정합니다**(호출부의 `goingToday`). 정해진 직후에는
+ * 알리는 것이 할 일이라 공유가 코랄이고, 만나는 날이 오면 길찾기로 넘어갑니다.
  */
 function ActionTile({
   icon,
