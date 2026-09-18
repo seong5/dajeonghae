@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Avatar } from '@/components/ui';
+import { AvatarStack } from '@/components/ui';
 import type { MemberWithProfile } from '@/stores/groupStore';
 
 // ============================================================
@@ -44,7 +44,6 @@ export function GroupHeader({
   onInvite,
 }: GroupHeaderProps) {
   const insets = useSafeAreaInsets();
-  const shown = members?.slice(0, FACE_LIMIT) ?? [];
 
   return (
     <View className="bg-brand-500 px-5 pb-6" style={{ paddingTop: insets.top }}>
@@ -74,25 +73,15 @@ export function GroupHeader({
         </Text>
 
         <View className="flex-row items-center gap-2.5">
-          <View className="flex-row">
-            {shown.map((member, index) => (
-              <View
-                key={member.user_id}
-                // 테두리는 배경색과 같아야 얼굴을 오려낸 것처럼 보인다. 코랄 면 위에서는
-                // 코랄이지만, 사진 위에서는 맞출 색이 없으므로 스크림과 같은 결의
-                // 어두운 링으로 떼어 놓는다.
-                className={`rounded-full border-2 ${
-                  imageUrl ? 'border-black/30' : 'border-brand-500'
-                } ${index === 0 ? '' : '-ml-2'}`}
-              >
-                <Avatar
-                  size="sm"
-                  nickname={member.profile?.nickname}
-                  uri={member.profile?.avatar_url}
-                />
-              </View>
-            ))}
-          </View>
+          {/* 링 색은 얼굴이 놓이는 면을 따라간다 — 코랄 면 위에서는 코랄이지만,
+              사진 위에서는 맞출 색이 없으므로 스크림과 같은 결의 어두운 링으로 떼어 놓는다.
+              넘치는 인원은 +N 으로 알리지 않는다. 바로 오른쪽에 「멤버 N명」이 서 있다. */}
+          <AvatarStack
+            members={members}
+            limit={FACE_LIMIT}
+            size="sm"
+            ring={imageUrl ? 'border-black/30' : 'border-brand-500'}
+          />
 
           {members ? <Text className="text-sm text-brand-100">멤버 {members.length}명</Text> : null}
 

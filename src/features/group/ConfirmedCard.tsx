@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 
-import { Avatar } from '@/components/ui';
+import { AvatarStack } from '@/components/ui';
 import { maskedTitle } from '@/features/moderation';
 import {
   formatRelativeDay,
@@ -111,26 +111,11 @@ export function ConfirmedCard({ plan, members, onPress }: ConfirmedCardProps) {
           ) : null}
         </View>
 
-        <FaceStack members={members} />
+        {/* 셋까지만 세운다 — 왼쪽에 장소·주소가 함께 서는 자리라 폭을 더 줄 수 없다.
+            넘쳐도 +N 을 붙이지 않는다: 이 카드가 말하려는 건 인원 수가 아니라
+            「누구와」의 인상이고, 정확한 수는 그룹 머리에 「멤버 N명」으로 적혀 있다. */}
+        <AvatarStack members={members} limit={3} size="sm" ring="border-surface" />
       </View>
     </Pressable>
-  );
-}
-
-/** 흰 테두리로 겹쳐 놓은 얼굴들. 첫 얼굴은 겹치는 게 없으니 테두리도 없다. */
-function FaceStack({ members }: { members: MemberWithProfile[] | undefined }) {
-  if (!members || members.length === 0) return null;
-
-  return (
-    <View className="flex-row">
-      {members.slice(0, 3).map((member, index) => (
-        <View
-          key={member.user_id}
-          className={index === 0 ? '' : '-ml-2 rounded-full border-2 border-surface'}
-        >
-          <Avatar size="sm" nickname={member.profile?.nickname} uri={member.profile?.avatar_url} />
-        </View>
-      ))}
-    </View>
   );
 }

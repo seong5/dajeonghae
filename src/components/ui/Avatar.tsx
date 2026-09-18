@@ -3,11 +3,13 @@ import { Image, Text, View } from 'react-native';
 interface AvatarProps {
   nickname: string | null | undefined;
   uri?: string | null;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
 }
 
-const boxBySize = { sm: 'h-7 w-7', md: 'h-10 w-10', lg: 'h-16 w-16' } as const;
-const textBySize = { sm: 'text-xs', md: 'text-sm', lg: 'text-xl' } as const;
+// xs(24) 는 홈의 그룹 타일처럼 좁은 칸에서 얼굴을 여럿 겹칠 때만 쓴다.
+// 타일 안쪽이 84px 뿐이라 sm(28)으로는 넷이 안 들어간다 (AvatarStack 주석 참고).
+const boxBySize = { xs: 'h-6 w-6', sm: 'h-7 w-7', md: 'h-10 w-10', lg: 'h-16 w-16' } as const;
+const textBySize = { xs: 'text-[10px]', sm: 'text-xs', md: 'text-sm', lg: 'text-xl' } as const;
 
 export function Avatar({ nickname, uri, size = 'md' }: AvatarProps) {
   const box = boxBySize[size];

@@ -35,6 +35,10 @@ const USER = {
   jimin: id('101'),
   haneul: id('102'),
   junseo: id('103'),
+  // 아래 둘은 「동아리 뒤풀이」를 6명으로 만들어 그룹 타일의 `+N` 칸을 보이게 하려고 있다.
+  // 얼굴 칸이 넷뿐이라 5명부터 넷째가 +N 으로 바뀐다 (components/ui/AvatarStack).
+  yuna: id('104'),
+  doyun: id('105'),
 } as const;
 
 const GROUP = {
@@ -97,6 +101,8 @@ export function buildFixtures(myId: string): Fixtures {
   const jimin = { id: USER.jimin, nickname: '지민', avatar_url: null };
   const haneul = { id: USER.haneul, nickname: '하늘', avatar_url: null };
   const junseo = { id: USER.junseo, nickname: '준서', avatar_url: null };
+  const yuna = { id: USER.yuna, nickname: '유나', avatar_url: null };
+  const doyun = { id: USER.doyun, nickname: '도윤', avatar_url: null };
 
   const member = (
     profile: typeof me,
@@ -120,7 +126,15 @@ export function buildFixtures(myId: string): Fixtures {
     ],
     // 15b(멤버) 확인용 — 내가 방장이 아닌 그룹.
     [GROUP.couple]: [member(jimin, 'owner', 60), member(me, 'member', 60)],
-    [GROUP.club]: [member(me, 'owner', 90), member(haneul, 'member', 88)],
+    // 6명 — 그룹 타일의 `+N` 칸을 목업에서 눈으로 보려고 넷을 넘겨 둔다.
+    [GROUP.club]: [
+      member(me, 'owner', 90),
+      member(haneul, 'member', 88),
+      member(jimin, 'member', 80),
+      member(junseo, 'member', 75),
+      member(yuna, 'member', 70),
+      member(doyun, 'member', 12),
+    ],
   };
 
   // ── 그룹 ──────────────────────────────────────────────────
@@ -142,8 +156,10 @@ export function buildFixtures(myId: string): Fixtures {
     created_at: iso(subDays(now, 30)),
     updated_at: iso(subDays(now, 2)),
     role,
-    // 인원은 멤버 목록에서 센다 — 두 곳에 숫자를 적어 두면 언젠가 어긋난다.
+    // 인원도 얼굴도 멤버 목록에서 뽑는다 — 두 곳에 적어 두면 언젠가 어긋난다.
     memberCount: membersByGroup[groupId]?.length ?? null,
+    faces:
+      membersByGroup[groupId]?.map(({ user_id, profile }) => ({ user_id, profile })) ?? null,
   });
 
   const groups: GroupSummary[] = [

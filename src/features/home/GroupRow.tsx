@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 
 import { GroupAvatar } from '@/components/GroupAvatar';
+import { AvatarStack } from '@/components/ui';
 import type { GroupSummary } from '@/stores/groupStore';
 
 /**
@@ -22,6 +23,10 @@ export function GroupRow({ group, onPress }: { group: GroupSummary; onPress: () 
       <Text className="flex-1 text-[15px] font-semibold text-ink" numberOfLines={1}>
         {group.name}
       </Text>
+
+      {/* 타일과 같은 정보를 준다. 이쪽은 폭이 넉넉해 sm 을 쓴다 —
+          이 줄은 큰 글꼴에서 타일 대신 서는 자리라 얼굴도 같이 커지는 편이 맞다. */}
+      <AvatarStack members={group.faces} limit={4} size="sm" showOverflow />
 
       {group.role === 'owner' ? <Ionicons name="star" size={12} color="#F4603C" /> : null}
       <Ionicons name="chevron-forward" size={17} color="#898F9A" />

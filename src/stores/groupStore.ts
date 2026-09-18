@@ -10,12 +10,25 @@ export interface GroupSummary extends Group {
   /** 내가 이 그룹에서 방장인지 */
   role: GroupRole;
   /**
-   * 이 그룹의 인원. 홈의 그룹 타일이 "4명" 으로 쓴다.
+   * 이 그룹의 인원.
    *
    * null 은 "0명" 이 아니라 "못 셌다" 다 — 집계만 실패해도 그룹 목록 자체는 살려 두고,
-   * 화면은 이때 인원 줄을 아예 그리지 않는다.
+   * 화면은 이때 인원 표시를 아예 그리지 않는다.
    */
   memberCount: number | null;
+  /**
+   * 홈의 그룹 타일에 겹쳐 세울 얼굴들. 가입이 늦은 순(joined_at desc)이 아니라
+   * **먼저 들어온 순**이라 방장이 앞에 선다.
+   *
+   * memberCount 와 같은 규칙으로 null 은 "못 읽었다" 다. 타일은 그때 얼굴 줄을 안 그린다.
+   */
+  faces: MemberFace[] | null;
+}
+
+/** 그룹 타일이 쓰는 최소한의 얼굴 정보. AvatarStack 의 StackFace 와 모양이 같다. */
+export interface MemberFace {
+  user_id: string;
+  profile: Pick<Profile, 'nickname' | 'avatar_url'> | null;
 }
 
 /** 내가 **만든** 그룹이 몇 개인지. `my_group_quota` RPC 가 서버에서 센다. */
@@ -105,11 +118,15 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       // 내 멤버십을 훑으면서 그룹을 딸려 온다.
       // user_id 로 꼭 걸러야 한다 — RLS 는 "같은 그룹의 모든 멤버 행" 을 보여 주므로
       // 그냥 읽으면 멤버 수만큼 같은 그룹이 중복해서 나온다.
-      // 인원은 중첩 임베드의 집계로 함께 센다 — 그룹당 왕복을 늘리지 않으려는 것이다.
+      //
+      // 멤버를 집계(count)가 아니라 행으로 받는다. 홈의 그룹 타일이 얼굴을 겹쳐 세우는데,
+      // 집계로는 누가 있는지 알 수 없어서다. 인원 수는 그 행을 세어 얻으므로 임베드는
+      // 하나로 족하다 — 그룹 3개 · 그룹당 10명이 상한이라 최대 30행이고, 왕복은 그대로 1번이다.
+      // 같은 그룹 멤버의 프로필은 RLS 가 허용한다 (profiles: shares_group_with).
       // 문자열을 쪼개 이어붙이면 결과 타입이 any 가 되므로 한 줄 리터럴로 둔다.
       const { data, error } = await supabase
         .from('group_members')
-        .select('role, groups(*, members:group_members(count))')
+        .select('role, groups(*, members:group_members(user_id, joined_at, profile:profiles(nickname, avatar_url)))')
         .eq('user_id', userId)
         .order('joined_at', { ascending: false });
 
@@ -123,9 +140,20 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       const groups = (data ?? [])
         .filter((row) => row.groups !== null)
         .map((row) => {
-          // PostgREST 는 집계를 [{ count: n }] 로 내려 준다. 형태가 어긋나면 null 로 둔다.
           const { members, ...group } = row.groups;
-          return { ...group, role: row.role, memberCount: members?.[0]?.count ?? null };
+
+          // 형태가 어긋나면 "0명" 이 아니라 "못 읽었다"(null) 로 둔다. 화면이 둘을 구별한다.
+          if (!Array.isArray(members)) {
+            return { ...group, role: row.role, memberCount: null, faces: null };
+          }
+
+          // 먼저 들어온 순으로 세운다 — 방장이 맨 앞에 서고, 새로 들어온 사람이 끼어들어
+          // 얼굴 순서가 매번 바뀌는 일이 없다.
+          const faces = [...members]
+            .sort((a, b) => a.joined_at.localeCompare(b.joined_at))
+            .map(({ user_id, profile }) => ({ user_id, profile }));
+
+          return { ...group, role: row.role, memberCount: members.length, faces };
         });
 
       set({ groups });

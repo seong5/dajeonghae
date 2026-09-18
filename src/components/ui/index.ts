@@ -1,5 +1,6 @@
 export { AppLogo, LOGO_RADIUS_RATIO } from './AppLogo';
 export { Avatar } from './Avatar';
+export { AvatarStack, type StackFace } from './AvatarStack';
 export { Badge, PlanStatusBadge, planStatusBadge } from './Badge';
 export { Button } from './Button';
 export { Card } from './Card';
