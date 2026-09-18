@@ -8,6 +8,14 @@ import { Button, Field, Screen } from '@/components/ui';
 import { usePickImage, type PickedImage } from '@/hooks/usePickImage';
 import { GroupQuotaError, useGroupStore } from '@/stores/groupStore';
 
+/**
+ * 그룹 정원. 서버 규칙(`private.group_member_limit`)을 옮겨 적은 값입니다 —
+ * 앱이 읽을 창구가 없어 숫자가 두 곳에 삽니다. **서버를 바꾸면 여기도 같이 고칠 것.**
+ * 예전에는 이 화면이 「인원 제한이 없어요」라고 적어 두어, 방장이 10명을 다 채운
+ * 뒤에야 상한을 알게 됐습니다.
+ */
+const GROUP_MEMBER_LIMIT = 10;
+
 export default function CreateGroupScreen() {
   const router = useRouter();
   const createGroup = useGroupStore((state) => state.createGroup);
@@ -57,10 +65,14 @@ export default function CreateGroupScreen() {
     } catch (caught) {
       // 개수 상한은 이름 문제가 아니다. 이름 입력칸 아래 빨간 글씨로 붙이면
       // 이름을 고치려 들게 되므로, 무엇을 해야 하는지까지 알려 주는 Alert 로 뺀다.
+      //
+      // 제목에 개수를 적지 않는다 — quota 를 못 읽었을 때 지어낸 숫자가 나간다.
+      // 서버가 던진 문구에 이미 정확한 개수가 들어 있으므로 그대로 보여 준다
+      // (「DB 한국어 메시지를 뭉개지 않는다」 — groupStore·planStore 가 쓰는 규칙).
       if (caught instanceof GroupQuotaError) {
         Alert.alert(
-          `그룹을 ${quota?.allowed ?? 5}개 다 만들었어요`,
-          '안 쓰는 그룹을 지우면 새로 만들 수 있어요.\n초대로 들어온 그룹은 개수에 안 들어가요.',
+          '그룹을 더 만들 수 없어요',
+          `${caught.message}\n초대로 들어온 그룹은 개수에 안 들어가요.`,
         );
         return;
       }
@@ -132,11 +144,13 @@ export default function CreateGroupScreen() {
 
       <View className="mt-2 rounded-2xl border border-surface-border bg-surface p-4">
         <Text className="text-xs leading-5 text-ink-subtle">
-          그룹 인원에는 제한이 없어요. 만든 사람이 방장이 되고, 초대코드는 언제든 새로 만들 수
-          있어요.{'\n'}
-          직접 만들 수 있는 그룹은 {quota?.allowed ?? 5}개까지예요 — 초대로 들어온 그룹은 개수에
-          안 들어가요.
-          {quota ? ` (지금 ${quota.used}개)` : ''}
+          그룹에는 방장까지 {GROUP_MEMBER_LIMIT}명이 들어올 수 있어요. 만든 사람이 방장이 되고,
+          초대코드는 언제든 새로 만들 수 있어요.{'\n'}
+          {/* quota 를 못 읽었으면 개수를 말하지 않는다 — 폴백 숫자를 적으면 틀린 값이 나간다. */}
+          {quota
+            ? `직접 만들 수 있는 그룹은 ${quota.allowed}개까지예요 (지금 ${quota.used}개).`
+            : '직접 만든 그룹은 개수에 상한이 있어요.'}{' '}
+          초대로 들어온 그룹은 개수에 안 들어가요.
         </Text>
       </View>
     </Screen>
