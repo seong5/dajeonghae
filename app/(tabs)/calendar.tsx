@@ -284,7 +284,9 @@ function EventCard({
 
       <View className="items-end gap-1.5">
         {fromDecision ? (
-          <Badge label="투표로 확정" tone="accent" />
+          // 「투표로」가 아니다 — 확정 경로 셋 중 둘(싫어요 최소 자동확정 · 방장의 동점
+          // 선택)은 투표가 아니고, events.source 는 그 구분을 갖고 있지 않다.
+          <Badge label="정하기로 확정" tone="accent" />
         ) : event.group_id === null ? (
           <Badge label="개인" tone="neutral" />
         ) : null}

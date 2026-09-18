@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+
 // ============================================================
 // 아래에서 올라오는 시트.
 //
@@ -31,6 +33,12 @@ interface SheetProps {
 export function Sheet({ visible, onClose, children }: SheetProps) {
   const insets = useSafeAreaInsets();
 
+  // 「동작 줄이기」를 켠 사람에게는 미끄러뜨리지 않고 제자리에 세운다.
+  // 시트는 이 앱에서 가장 자주 뜨는 모션이라(확인창 · ⋯ 메뉴 · 신고) 여기가 제일 크다.
+  // duration 을 0 으로 두는 것으로 충분하다 — 콜백(setMounted(false))은 그대로 돌아야 해서
+  // 애니메이션 자체를 건너뛰면 안 된다.
+  const { reduced } = useReducedMotion();
+
   // 닫히는 애니메이션을 보여 주려면 visible 이 false 가 된 뒤에도
   // 잠깐 더 떠 있어야 한다. 그래서 mounted 를 따로 둔다.
   const [mounted, setMounted] = useState(visible);
@@ -50,23 +58,29 @@ export function Sheet({ visible, onClose, children }: SheetProps) {
 
     Animated.timing(progress, {
       toValue: 0,
-      duration: DURATION_OUT,
+      duration: reduced ? 0 : DURATION_OUT,
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished) setMounted(false);
     });
-  }, [visible, progress]);
+  }, [visible, progress, reduced]);
 
   // 높이를 잰 뒤에 올린다.
+  //
+  // ready 를 기다리지는 않는다. 기다리면 「동작 줄이기」 값을 못 읽었을 때
+  // (AccessibilityInfo 가 거부하면 ready 가 영영 false 다) 시트가 아예 안 열린다 —
+  // 모션을 줄이자고 기능을 잠그는 셈이다. 대신 reduced 가 늦게 도착하면 그 한 번만
+  // 미끄러지고 그 뒤로는 제자리에 선다. 시트는 높이를 재느라 한 프레임을 이미
+  // 쉬어 가므로 실제로는 첫 판부터 맞는 경우가 대부분이다.
   useEffect(() => {
     if (!visible || travel === null) return;
 
     Animated.timing(progress, {
       toValue: 1,
-      duration: DURATION_IN,
+      duration: reduced ? 0 : DURATION_IN,
       useNativeDriver: true,
     }).start();
-  }, [visible, travel, progress]);
+  }, [visible, travel, progress, reduced]);
 
   if (!mounted) return null;
 

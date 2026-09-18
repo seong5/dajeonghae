@@ -27,7 +27,9 @@ export function GroupAvatar({ name, uri, size = 'md' }: GroupAvatarProps) {
   }
 
   // 이름이 이모지·공백으로 시작할 수도 있어 빈 문자열이면 네잎클로버로 받는다.
-  const initial = name?.trim().charAt(0) || '🍀';
+  // 코드포인트로 자른다 — charAt(0) 은 이모지를 서로게이트 반쪽으로 잘라 � 를 만들고,
+  // 그 반쪽은 길이가 1 이라 아래 폴백도 안 걸린다 (Wordmark 와 같은 이유).
+  const initial = [...(name?.trim() ?? '')][0] || '🍀';
 
   return (
     <View className={`${box} items-center justify-center bg-brand-100`}>

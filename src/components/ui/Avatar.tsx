@@ -17,7 +17,9 @@ export function Avatar({ nickname, uri, size = 'md' }: AvatarProps) {
   }
 
   // 사진이 없으면 이름 첫 글자로 대신한다.
-  const initial = nickname?.trim().charAt(0) || '?';
+  // charAt(0) 은 이모지를 서로게이트 반쪽으로 잘라 � 를 만든다. 길이가 1 이라
+  // `|| '?'` 폴백도 안 걸린다. 코드포인트로 자를 것 (Wordmark 와 같은 이유).
+  const initial = [...(nickname?.trim() ?? '')][0] || '?';
 
   return (
     <View className={`${box} items-center justify-center rounded-full bg-brand-100`}>

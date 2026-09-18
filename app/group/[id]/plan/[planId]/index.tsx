@@ -35,7 +35,7 @@ import type { DecisionPlan, VoteValue } from '@/types/database';
 /** 남은 시간 문구를 살아 있게 하는 간격 */
 const TICK_MS = 30_000;
 
-/** 토스트가 떠 있는 시간. CopyAddressPill 의 되돌림과 맞춘다. */
+/** 토스트가 떠 있는 시간. CopyPill 의 되돌림과 맞춘다. */
 const TOAST_MS = 1500;
 
 /** 「되돌리기」가 붙은 토스트는 더 오래 둔다 — 1.5초로는 읽고 손을 옮길 수 없다. */

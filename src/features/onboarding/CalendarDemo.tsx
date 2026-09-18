@@ -10,7 +10,14 @@ import { Text, View } from 'react-native';
  */
 export function CalendarDemo() {
   return (
-    <View className="flex-1 gap-3 rounded-t-3xl bg-accent-100 px-4 pt-5">
+    <View
+      // 읽을 글이 아니라 **그림**이다. 그대로 두면 스크린리더가 안의 글자를 전부 읽어
+      // 버려서, 정작 옆에 있는 진짜 설명 문구에 닿기까지 한참이 걸린다.
+      // (같은 처리가 onboarding.tsx 의 「건너뛰기」에도 있다.)
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="flex-1 gap-3 rounded-t-3xl bg-accent-100 px-4 pt-5"
+    >
       <View className="flex-row items-center gap-2.5 rounded-2xl bg-surface px-[15px] py-3.5">
         <Ionicons name="checkmark" size={16} color="#118069" />
         <Text className="flex-1 text-[15.5px] font-bold text-ink">연남 서서갈비</Text>

@@ -101,6 +101,8 @@ export function GroupHeader({
           <Pressable
             onPress={onInvite}
             accessibilityRole="button"
+            // 32 + 6×2 = 44 (HIG 최소). 머리 안의 알약이라 높이를 키울 수 없어 hitSlop 으로.
+            hitSlop={6}
             // 흰색 22% 오버레이. 코랄 위에서 흰 버튼보다 조용하고, 그림자 없이도 떠 보인다.
             className="h-8 flex-row items-center gap-1.5 rounded-full bg-white/20 px-3 active:bg-white/30"
           >

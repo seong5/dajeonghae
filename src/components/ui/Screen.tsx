@@ -49,7 +49,9 @@ export function Screen({
   const content = scroll ? (
     <ScrollView
       className="flex-1"
-      contentContainerClassName="px-5 pt-4 pb-8 gap-3"
+      // className 은 여기서도 받는다. 예전에는 이 가지가 그냥 무시해서, scroll 과 함께
+      // 넘긴 여백이 아무 말 없이 사라졌다 (app/blocked.tsx 가 실제로 당하고 있었다).
+      contentContainerClassName={`px-5 pt-4 pb-8 gap-3 ${className}`}
       keyboardShouldPersistTaps="handled"
     >
       {children}
