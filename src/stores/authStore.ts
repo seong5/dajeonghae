@@ -151,10 +151,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       // 메일 확인이 켜져 있으면 세션 없이 사용자만 만들어진다.
       if (!data.session) {
-        throw new Error(
-          '가입 확인 메일을 보냈어요. 메일함을 확인하거나, ' +
-            'Supabase 대시보드에서 Confirm email 을 꺼 주세요.',
+        console.warn(
+          '세션 없이 사용자만 생겼어요 — Authentication → Confirm email 이 켜져 있습니다.',
         );
+        throw new Error('가입 확인 메일을 보냈어요. 메일함을 확인해 주세요.');
       }
     } finally {
       set({ signingIn: false });
@@ -459,7 +459,6 @@ function requireConfigured() {
   }
 }
 
-/** Supabase 가 주는 영어 메시지를 상황에 맞는 한국어로 바꿔 준다. */
 /**
  * 애플이 준 이름을 프로필에 심는다.
  *
@@ -509,7 +508,18 @@ async function adoptAppleName(
   return data;
 }
 
-function describeAuthError(message: string, provider = 'Kakao'): string {
+/**
+ * Supabase 가 주는 영어 메시지를 사용자용 한국어로 바꾼다.
+ *
+ * **설정이 틀려서 나는 오류는 사용자가 할 수 있는 일이 없다.** 예전에는 여기서
+ * "Supabase 대시보드에서 …" 를 그대로 돌려줘서, 실사용자에게 대시보드를 열라고
+ * 말하고 있었다. 운영자용 단서는 console.warn 으로 내리고(릴리스에서는 babel 이
+ * 지운다) 화면에는 사용자가 실제로 할 수 있는 말만 남긴다.
+ */
+// provider 는 **사용자에게 보이는 이름**이다. 화면이 「카카오」라고 부르므로
+// (KakaoLoginButton 의 accessibilityLabel) 여기서도 같은 말을 쓴다.
+// Apple 은 애플 버튼이 「Apple로 계속하기」라고 적으므로 그대로 둔다.
+function describeAuthError(message: string, provider = '카카오'): string {
   if (/Invalid login credentials/i.test(message)) {
     return '이메일이나 비밀번호가 맞지 않아요.';
   }
@@ -517,7 +527,7 @@ function describeAuthError(message: string, provider = 'Kakao'): string {
     return '이미 가입된 이메일이에요. 로그인해 주세요.';
   }
   if (/Email not confirmed/i.test(message)) {
-    return '메일 확인이 필요한 계정이에요. Supabase 대시보드에서 Confirm email 을 꺼 주세요.';
+    return '메일 확인이 필요한 계정이에요. 가입할 때 받은 메일을 확인해 주세요.';
   }
   if (/Password should be at least/i.test(message)) {
     return '비밀번호는 6자 이상이어야 해요.';
@@ -529,13 +539,17 @@ function describeAuthError(message: string, provider = 'Kakao'): string {
     return '잠시 뒤에 다시 시도해 주세요. 요청이 너무 많았어요.';
   }
   if (/provider is not enabled|Unsupported provider/i.test(message)) {
-    return `${provider} 프로바이더가 아직 꺼져 있어요. Supabase 대시보드 → Authentication → Providers 에서 켜 주세요.`;
+    console.warn(`[설정] ${provider} 프로바이더가 꺼져 있어요 — Authentication → Providers 에서 켜세요.`);
+    // 로그인 화면에 카카오·Apple·이메일 세 길이 있으므로 실제로 갈 곳이 있다.
+    return `지금은 ${provider} 로그인을 쓸 수 없어요. 다른 방법으로 로그인해 주세요.`;
   }
   if (/redirect|not allowed/i.test(message)) {
-    return '로그인 주소가 등록되지 않았어요. Supabase 의 Redirect URLs 를 확인해 주세요.';
+    console.warn('[설정] 로그인 주소가 등록되지 않았어요 — URL Configuration → Redirect URLs 를 확인하세요.');
+    return '지금은 로그인할 수 없어요. 잠시 후 다시 시도해 주세요.';
   }
   if (/signups not allowed|Signups not allowed/i.test(message)) {
-    return '지금은 가입이 막혀 있어요. Supabase 의 Allow new users to sign up 을 켜 주세요.';
+    console.warn('[설정] 가입이 막혀 있어요 — Authentication → Allow new users to sign up 을 켜세요.');
+    return '지금은 새로 가입할 수 없어요. 잠시 후 다시 시도해 주세요.';
   }
   return '로그인에 실패했어요. 잠시 후 다시 시도해 주세요.';
 }
