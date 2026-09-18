@@ -24,7 +24,7 @@ import {
 } from '@/features/moderation';
 import { MeetAtCard, PlanHeader, ResultBars, Toast, type ToastAction } from '@/features/plan';
 import { useRealtimePlan } from '@/hooks/useRealtimePlan';
-import { formatDateTime, isTodayOrTomorrow, toDate } from '@/lib/format';
+import { formatDateTime, isPastDeadline, isTodayOrTomorrow, toDate } from '@/lib/format';
 import { kakaoDirectionsUrl } from '@/lib/kakao';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore } from '@/stores/groupStore';
@@ -225,6 +225,13 @@ export default function PlanDetailScreen() {
   const { plan, options } = detail;
   const isOpen = plan.status === 'open';
   const isResolved = plan.status === 'resolved';
+
+  // 「지금 손댈 수 있는가」는 status 만으로 정해지지 않는다. 확정은 매분 도는 cron 이
+  // 찍으므로 **마감 시각이 지나고도 status 가 open 인 구간이 1분쯤 있고**, 그때 투표나
+  // 후보 등록을 보내면 서버(RLS)가 막는다. 누를 수 있게 두면 눌러 보고 실패하는 셈이라,
+  // 머리가 「곧 결과가 나와요」로 넘어가는 것과 **같은 판정(isPastDeadline)** 으로
+  // 함께 닫는다. 30초마다 다시 그리므로(TICK_MS) 마감이 지나면 저절로 넘어간다.
+  const canVote = isOpen && !isPastDeadline(plan.closes_at);
   const isOwner = group?.role === 'owner';
   const winner = options.find((option) => option.id === plan.confirmed_option_id) ?? null;
 
@@ -318,7 +325,7 @@ export default function PlanDetailScreen() {
       }
     }
 
-    if (isOpen && (mine || canManage)) {
+    if (canVote && (mine || canManage)) {
       optionActions.push({
         label: '후보 지우기',
         icon: 'trash-outline',
@@ -499,9 +506,9 @@ export default function PlanDetailScreen() {
           ) : options.length === 0 ? (
             // 왜 후보가 없는 상태인지는 머리가 이미 말해 주므로 여기선 담백하게.
             <EmptyState
-              emoji={isOpen ? '🍽️' : '🌱'}
-              title={isOpen ? '아직 후보가 없어요' : '후보가 없었어요'}
-              description={isOpen ? '먼저 하나 올려 볼까요?' : undefined}
+              emoji={canVote ? '🍽️' : '🌱'}
+              title={canVote ? '아직 후보가 없어요' : '후보가 없었어요'}
+              description={canVote ? '먼저 하나 올려 볼까요?' : undefined}
             />
           ) : (
             <View className={`gap-3 ${plan.status === 'cancelled' ? 'opacity-45' : ''}`}>
@@ -519,7 +526,7 @@ export default function PlanDetailScreen() {
                   <OptionCard
                     key={option.id}
                     option={option}
-                    variant={isOpen ? 'vote' : 'readonly'}
+                    variant={canVote ? 'vote' : 'readonly'}
                     tied={tiedIds.has(option.id)}
                     blocked={isBlocked(option.created_by)}
                     onVote={(value) => void handleVote(option.id, value)}
@@ -527,7 +534,7 @@ export default function PlanDetailScreen() {
                     // 마감된 정하기에 올린 내 후보가 그렇다.
                     onMenu={
                       option.created_by !== myId ||
-                      (isOpen && (option.created_by === myId || canManage))
+                      (canVote && (option.created_by === myId || canManage))
                         ? () => setOptionMenu(option)
                         : undefined
                     }
@@ -550,7 +557,7 @@ export default function PlanDetailScreen() {
         </ScrollView>
       </View>
 
-      {isOpen ? (
+      {canVote ? (
         <View className="absolute left-5 right-5" style={{ bottom: bottomBar }}>
           <Button
             label="후보 올리기"
@@ -606,7 +613,7 @@ export default function PlanDetailScreen() {
           message={toast.message}
           action={toast.action}
           // 되돌리기가 붙은 토스트는 버튼을 감추고 그 자리에 선다.
-          raised={isOpen || pickMode || (isCancelled && canManage && !toast.action)}
+          raised={canVote || pickMode || (isCancelled && canManage && !toast.action)}
         />
       ) : null}
 

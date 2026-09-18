@@ -218,6 +218,24 @@ export function isClosingSoon(closesAt: string | Date): boolean {
   return minutes > 0 && minutes <= 30;
 }
 
+/**
+ * 마감 시각이 이미 지났는지.
+ *
+ * `isClosingSoon` 의 짝입니다 — 그쪽은 `minutes > 0` 이라 **마감되는 순간 false 로
+ * 떨어집니다.** 그래서 이 판정이 없으면 정하기 머리가 「고르는 중」(soon=false 의
+ * 평상시 문구)과 「마감됐어요」(남은 시간 문장)를 **동시에** 말합니다.
+ *
+ * 확정은 매분 도는 pg_cron 이 찍으므로 **마감 시각과 `status` 가 어긋나는 구간이 늘
+ * 1분쯤 있습니다.** 그 사이를 화면이 알아보라고 둔 것입니다 — 그때 투표를 눌러도
+ * 서버가 막으므로, 화면도 같이 닫아야 눌러 보고 실패하는 일이 없습니다.
+ *
+ * 경계는 `timeLeftAmount` 와 **같은 식(`minutes <= 0`)** 을 씁니다. 둘이 어긋나면
+ * 「마감됐어요」라고 적힌 화면에서 투표가 되는 순간이 생깁니다.
+ */
+export function isPastDeadline(closesAt: string | Date): boolean {
+  return differenceInMinutes(toDate(closesAt), new Date()) <= 0;
+}
+
 /** 1.2km / 350m */
 export function formatDistance(meters: number | null): string | null {
   if (meters === null || !Number.isFinite(meters)) return null;
