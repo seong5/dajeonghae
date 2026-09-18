@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Dimensions, Keyboard, Platform, ScrollView, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 
 /**
@@ -23,6 +23,42 @@ export function useBottomBarOffset(): number {
   return Math.max(insets.bottom, 12) + 12;
 }
 
+/**
+ * 키보드가 화면 바닥에서 가리는 높이. 안 떠 있으면 0입니다.
+ *
+ * **`KeyboardAvoidingView` 를 쓰지 않는 이유**가 있습니다. RN 의 그것은 자기 `onLayout`
+ * 프레임(= **부모 기준** 좌표)과 키보드의 `screenY`(= **화면 기준** 좌표)를 빼서 가릴
+ * 높이를 구합니다. 두 화면이 같은 좌표계일 때만 맞는 식이라, `presentation: 'modal'`
+ * 처럼 위가 밀려 있는 화면에서는 **밀린 만큼 덜 잡아** 버튼이 키보드 밑에 그대로
+ * 남습니다 (그룹 만들기 · 참여 · 일정 추가가 전부 모달입니다).
+ *
+ * 그래서 양쪽 다 화면 기준으로만 계산합니다 — 창 높이에서 키보드 윗변을 뺍니다.
+ * 모달이든 아니든 이 골격의 바닥은 화면 바닥이므로 이 값이 곧 필요한 여백입니다.
+ *
+ * iOS 전용입니다. 안드로이드는 `windowSoftInputMode=adjustResize`(Expo 기본)가 창
+ * 자체를 줄여 주므로 여기서 또 밀면 두 번 밀립니다.
+ */
+function useKeyboardInset(): number {
+  const [inset, setInset] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+
+    // will* 를 쓴다 — did* 는 키보드가 다 올라온 **뒤**에 와서 버튼이 한 박자 늦게 뛴다.
+    const onFrame = Keyboard.addListener('keyboardWillChangeFrame', (event) => {
+      setInset(Math.max(Dimensions.get('window').height - event.endCoordinates.screenY, 0));
+    });
+    const onHide = Keyboard.addListener('keyboardWillHide', () => setInset(0));
+
+    return () => {
+      onFrame.remove();
+      onHide.remove();
+    };
+  }, []);
+
+  return inset;
+}
+
 interface ScreenProps {
   children: ReactNode;
   /** 내용이 길면 true. 폼처럼 짧은 화면은 false 로 두는 게 자연스럽다. */
@@ -42,6 +78,7 @@ export function Screen({
   footer,
 }: ScreenProps) {
   const bottom = useBottomBarOffset();
+  const keyboardInset = useKeyboardInset();
 
   // footer 가 있으면 안전영역은 footer 가 맡는다. SafeAreaView 에 맡기면 바가 인디케이터
   // 위에서 끝나고 그 아래로 페이지 배경이 비쳐, 바닥까지 내려오는 다른 바들과 어긋난다.
@@ -62,15 +99,27 @@ export function Screen({
 
   return (
     <SafeAreaView className="flex-1 bg-surface-sunken" edges={safeEdges}>
-      {content}
-      {footer ? (
-        <View
-          className="border-t border-surface-border bg-surface px-5 pt-3"
-          style={{ paddingBottom: bottom }}
-        >
-          {footer}
-        </View>
-      ) : null}
+      {/*
+        키보드가 footer 를 덮지 않게 바닥을 그만큼 들어 올린다.
+
+        이 골격을 쓰는 화면은 거의 다 **폼 + 하단 고정 버튼**입니다(그룹 만들기 · 참여 ·
+        일정 추가 · 정하기 만들기 · 고치기 · 후보 올리기). 여기 없으면 입력칸을 누르는
+        순간 제출 버튼이 키보드 밑으로 사라집니다 — 화면마다 따로 감싸는 대신 골격이
+        한 번 맡습니다.
+      */}
+      <View style={{ flex: 1, paddingBottom: keyboardInset }}>
+        {content}
+        {footer ? (
+          <View
+            className="border-t border-surface-border bg-surface px-5 pt-3"
+            // 키보드가 떠 있으면 홈 인디케이터는 그 밑에 깔려 피할 것이 없다.
+            // 그대로 두면 버튼이 키보드 위에 붕 뜬다.
+            style={{ paddingBottom: keyboardInset > 0 ? 12 : bottom }}
+          >
+            {footer}
+          </View>
+        ) : null}
+      </View>
     </SafeAreaView>
   );
 }
