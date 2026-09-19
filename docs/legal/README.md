@@ -8,7 +8,8 @@ Notion 공개 페이지는 이 파일을 붙여넣은 **게시본**입니다.
 | `terms.md` | 이용약관 | [다정해 이용약관](https://app.notion.com/p/3c0a3d41f82e81839583cf569dc34e97) | <https://lively-sulfur-a39.notion.site/3c0a3d41f82e81839583cf569dc34e97> |
 | `privacy.md` | 개인정보 처리방침 | [다정해 개인정보 처리방침](https://app.notion.com/p/3c0a3d41f82e8134b4d6cdb06fdcef82) | <https://lively-sulfur-a39.notion.site/3c0a3d41f82e8134b4d6cdb06fdcef82> |
 
-**두 문서는 발행됐습니다.** 시행일 `2026-08-25`, 공개 URL 은 위 표의 오른쪽 칸입니다.
+**두 문서는 발행됐습니다.** 공개 URL 은 위 표의 오른쪽 칸입니다.
+현재 버전과 시행일은 **각 문서의 머리말과 개정 이력 표**를 보세요 — 여기에 또 적으면 어긋납니다.
 같은 주소가 `src/lib/legal.ts` 의 `TERMS_URL` · `PRIVACY_URL` 에 들어가 있어,
 로그인 화면의 약관 줄과 「마이」 탭의 두 메뉴가 눌립니다.
 
@@ -81,7 +82,11 @@ Notion 공개 페이지는 이 파일을 붙여넣은 **게시본**입니다.
 | 모임 멤버만 조회 가능 | `supabase/migrations/20260811054614_rls.sql` |
 | 알림은 4종 + 동점 안내 | `notification_queue.kind` 체크 제약. **종류를 늘리면 `terms.md` 제11조를 반드시 같이 고칠 것** — 이용자에게 약속한 목록입니다 |
 | 확정 규칙 3갈래 | `supabase/migrations/20260811054759_resolution.sql` |
-| 위치 · 광고 식별자 미수집 | `package.json` 에 `expo-location` · 분석 SDK 없음 |
+| 위치 · 광고 식별자 미수집 | `package.json` 에 `expo-location` 없음. 분석 · 광고 SDK 도 없습니다 — `@sentry/react-native` 는 있지만 **오류 추적**이고, `Sentry.init` 이 `sendDefaultPii: false` 로 식별자 · IP 를 보내지 않습니다 (`app/_layout.tsx`) |
+| 오류 기록에 이용자 식별자가 안 붙음 (`privacy.md` 1-4 · 4장) | `Sentry.init` 의 `sendDefaultPii: false` 와 **`Sentry.setUser` 를 부르는 곳이 없다는 것**. `setUser` 를 한 곳이라도 넣으면 1-4 의 「누구에게 일어난 일인지 알 수 없습니다」가 거짓말이 되고, App Privacy 라벨도 「신원과 연결됨」으로 바뀝니다 |
+| 화면 기록의 글자 · 이미지가 가려짐 (`privacy.md` 1-4) | `mobileReplayIntegration({ maskAllText: true, maskAllImages: true })`. **둘 중 하나라도 끄면 남의 닉네임 · 모임 이름이 찍힙니다** |
+| 오류 기록 30일 보관 (`privacy.md` 1-4 · 4장 · 5장) | Sentry 무료 플랜의 보존 기간. **유료로 올려 기간이 늘면 세 곳을 같이 고칠 것** |
+| 오류 기록에 `hint` · UUID 미포함 (`privacy.md` 4장) | `src/lib/report.ts` 가 거르는 항목과 `beforeSend` 의 마스킹. 근거는 `babel.config.js:12-23` 주석 — 기기에 남기길 거부한 값을 제3자에게 보내면 앞뒤가 안 맞습니다 |
 | 사진첩 · 카메라는 프로필 사진과 모임 대표 사진에만 | `app.json` 의 `expo-image-picker` 플러그인 문구 · `src/hooks/usePickImage.ts` (권한을 쓰는 유일한 곳). **용도를 하나 더 늘리면 `privacy.md` 2장을 반드시 같이 고칠 것** |
 | 탈퇴 시 삭제/유지 목록 | `supabase/migrations/20260818071220_delete_account.sql` |
 | 모임 개수 상한 3개 · 인원 상한 10명 (`terms.md` 제6조 4·5항) | `private.group_create_limit()` · `enforce_group_member_limit` (`20260901065303_group_member_limit.sql`). **한 번 어긋난 적이 있습니다** — 5→3 으로 바꾸면서 약관을 못 고쳐 2026-09-02 까지 「현재 5개」로 남아 있었습니다 |
