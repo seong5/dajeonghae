@@ -178,6 +178,9 @@ function ShowMore({
       accessibilityRole="button"
       // 상태를 읽어 주게 한다 — 라벨만으로는 지금 펼쳐져 있는지 화면 낭독으로 알 수 없다.
       accessibilityState={{ expanded }}
+      // py-2.5 + 13px 글자 ≈ 38. 44 를 채우려고 hitSlop 을 얹는다 — 높이를 키우면
+      // 목록 아래에 붙은 이 줄이 카드처럼 보여서 누를 것이 하나 더 있는 것처럼 읽힌다.
+      hitSlop={3}
       className="items-center rounded-xl border border-surface-border bg-surface py-2.5 active:opacity-70"
     >
       <Text className="text-[13px] font-semibold text-ink-muted">{label}</Text>

@@ -166,7 +166,10 @@ function ConflictCard({ conflicts }: { conflicts: CalendarEvent[] }) {
 
       {conflicts.slice(0, 3).map((event) => {
         const groupName = groups.find((group) => group.id === event.group_id)?.name;
-        const origin = event.source === 'decision' ? '투표로 확정' : '직접 등록';
+        // 「투표로」가 아니라 「정하기로」다 — events.source 는 manual/decision 둘뿐이라
+        // 확정 경로 셋(최다득표 · 싫어요 최소 · 방장의 동점 선택) 중 어느 것이었는지
+        // 알 수 없다. 셋 중 둘은 투표가 아니다.
+        const origin = event.source === 'decision' ? '정하기로 확정' : '직접 등록';
 
         return (
           <View key={event.id} className="gap-1 rounded-xl bg-brand-50 px-3.5 py-3">

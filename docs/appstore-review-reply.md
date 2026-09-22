@@ -166,13 +166,25 @@ exercised on someone else's content.
   the API key is never included in the app. We display the "Powered by Kakao"
   attribution required by Kakao's terms. We do not send the user's location; the
   search is by keyword only, and the app does not request location permission.
+- Sentry (Functional Software, Inc.) — crash and error reporting for release
+  builds, so that we can diagnose failures our users run into. No user
+  identifier, email, nickname, or IP address is attached to a report, and all
+  text and images in session replays are masked. Reports are deleted after 30
+  days. This is disclosed in our privacy policy (section 1-4 and section 4).
 
 6. Monetization, advertising, and tracking
 
-The app is entirely free. There are no in-app purchases, no subscriptions, no
-advertising, no analytics SDKs, and no tracking. We do not use the advertising
-identifier and do not present the App Tracking Transparency prompt because we do
-not track users.
+The app is entirely free. There are no in-app purchases, no subscriptions, and no
+advertising. We use no analytics, attribution, or audience-measurement SDKs.
+
+We do use one crash reporting SDK, Sentry, to diagnose errors in release builds.
+It is configured so that no user identifier, email, nickname, or IP address is
+attached to a report. We declare this in App Privacy as Crash Data, Performance
+Data, and Other Diagnostic Data, all marked "Not Linked to You" and not used for
+tracking.
+
+We do not use the advertising identifier and do not present the App Tracking
+Transparency prompt because we do not track users.
 
 7. Push notifications
 

@@ -13,7 +13,14 @@ import { Text, View } from 'react-native';
  */
 export function VoteDemo() {
   return (
-    <View className="flex-1 gap-2.5 rounded-t-3xl border border-b-0 border-surface-border bg-surface-sunken px-4 pt-[18px]">
+    <View
+      // 읽을 글이 아니라 **그림**이다. 그대로 두면 스크린리더가 안의 글자를 전부 읽어
+      // 버려서, 정작 옆에 있는 진짜 설명 문구에 닿기까지 한참이 걸린다.
+      // (같은 처리가 onboarding.tsx 의 「건너뛰기」에도 있다.)
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="flex-1 gap-2.5 rounded-t-3xl border border-b-0 border-surface-border bg-surface-sunken px-4 pt-[18px]"
+    >
       <Deadline />
 
       <OptionCard title="연남 서서갈비" likes={3} dislikes={0} myVote="like" />

@@ -35,6 +35,10 @@ const USER = {
   jimin: id('101'),
   haneul: id('102'),
   junseo: id('103'),
+  // 아래 둘은 「동아리 뒤풀이」를 6명으로 만들어 그룹 타일의 `+N` 칸을 보이게 하려고 있다.
+  // 얼굴 칸이 넷뿐이라 5명부터 넷째가 +N 으로 바뀐다 (components/ui/AvatarStack).
+  yuna: id('104'),
+  doyun: id('105'),
 } as const;
 
 const GROUP = {
@@ -69,6 +73,16 @@ const PLAN = {
   resolvedPastOlder: id('313'),
   /** 무산 — 지난 확정과 한 섹션에서 섞이는 것을 본다 */
   pastNoWinner: id('314'),
+
+  /**
+   * open 인데 마감 시각이 이미 지난 구간.
+   *
+   * 확정은 매분 도는 pg_cron 이 찍으므로 **실제로 늘 1분쯤 생깁니다.** 머리가
+   * 「마감됐어요 / 곧 결과가 나와요」로 넘어가고 투표·후보 올리기가 닫혀야 합니다
+   * (`isPastDeadline`). 예전에는 「고르는 중」과 「마감됐어요」를 동시에 말하면서
+   * 버튼은 살아 있어, 눌러 보면 서버가 막았습니다.
+   */
+  awaitingResult: id('315'),
 } as const;
 
 export interface Fixtures {
@@ -97,6 +111,8 @@ export function buildFixtures(myId: string): Fixtures {
   const jimin = { id: USER.jimin, nickname: '지민', avatar_url: null };
   const haneul = { id: USER.haneul, nickname: '하늘', avatar_url: null };
   const junseo = { id: USER.junseo, nickname: '준서', avatar_url: null };
+  const yuna = { id: USER.yuna, nickname: '유나', avatar_url: null };
+  const doyun = { id: USER.doyun, nickname: '도윤', avatar_url: null };
 
   const member = (
     profile: typeof me,
@@ -120,7 +136,15 @@ export function buildFixtures(myId: string): Fixtures {
     ],
     // 15b(멤버) 확인용 — 내가 방장이 아닌 그룹.
     [GROUP.couple]: [member(jimin, 'owner', 60), member(me, 'member', 60)],
-    [GROUP.club]: [member(me, 'owner', 90), member(haneul, 'member', 88)],
+    // 6명 — 그룹 타일의 `+N` 칸을 목업에서 눈으로 보려고 넷을 넘겨 둔다.
+    [GROUP.club]: [
+      member(me, 'owner', 90),
+      member(haneul, 'member', 88),
+      member(jimin, 'member', 80),
+      member(junseo, 'member', 75),
+      member(yuna, 'member', 70),
+      member(doyun, 'member', 12),
+    ],
   };
 
   // ── 그룹 ──────────────────────────────────────────────────
@@ -142,8 +166,10 @@ export function buildFixtures(myId: string): Fixtures {
     created_at: iso(subDays(now, 30)),
     updated_at: iso(subDays(now, 2)),
     role,
-    // 인원은 멤버 목록에서 센다 — 두 곳에 숫자를 적어 두면 언젠가 어긋난다.
+    // 인원도 얼굴도 멤버 목록에서 뽑는다 — 두 곳에 적어 두면 언젠가 어긋난다.
     memberCount: membersByGroup[groupId]?.length ?? null,
+    faces:
+      membersByGroup[groupId]?.map(({ user_id, profile }) => ({ user_id, profile })) ?? null,
   });
 
   const groups: GroupSummary[] = [
@@ -267,6 +293,11 @@ export function buildFixtures(myId: string): Fixtures {
     plan(PLAN.pastNoWinner, GROUP.friday, '지난달 번개', 'no_winner', subDays(now, 20), {
       resolved_at: iso(subDays(now, 20)),
     }),
+    // ⑮ open 인데 마감이 지났다 — cron 이 확정을 찍기 전의 1분쯤. 아래
+    //    detailByPlan 이 plans[14] 로 집으므로 **맨 끝에 있어야 한다.**
+    plan(PLAN.awaitingResult, GROUP.friday, '오늘 점심', 'open', subMinutes(now, 2), {
+      kind: 'menu',
+    }),
   ];
 
 
@@ -337,6 +368,15 @@ export function buildFixtures(myId: string): Fixtures {
       options: [
         option(id('411'), PLAN.closingSoon, '홍대입구역 3번 출구', { likes: 2, dislikes: 0, myVote: null }, jimin),
         option(id('412'), PLAN.closingSoon, '합정역 5번 출구', { likes: 1, dislikes: 0, myVote: null }, me),
+      ],
+    },
+    // 마감이 지났는데 아직 open. 투표 버튼이 흐려지고(variant readonly),
+    // 하단 「후보 올리기」가 사라지는지 본다. 내가 누른 표(myVote)도 같이 잠겨야 한다.
+    [PLAN.awaitingResult]: {
+      plan: plans[14],
+      options: [
+        option(id('471'), PLAN.awaitingResult, '김치찌개', { likes: 2, dislikes: 0, myVote: 1 }, me),
+        option(id('472'), PLAN.awaitingResult, '돈까스', { likes: 1, dislikes: 1, myVote: null }, jimin),
       ],
     },
     // 동점 — 점수가 같은 후보가 둘. 방장인 내가 골라야 한다.

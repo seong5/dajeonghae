@@ -10,7 +10,14 @@ import { Text, View } from 'react-native';
  */
 export function ChatDemo() {
   return (
-    <View className="flex-1 gap-3 rounded-t-3xl bg-brand-50 px-[18px] pt-[22px]">
+    <View
+      // 읽을 글이 아니라 **그림**이다. 그대로 두면 스크린리더가 안의 글자를 전부 읽어
+      // 버려서, 정작 옆에 있는 진짜 설명 문구에 닿기까지 한참이 걸린다.
+      // (같은 처리가 onboarding.tsx 의 「건너뛰기」에도 있다.)
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="flex-1 gap-3 rounded-t-3xl bg-brand-50 px-[18px] pt-[22px]"
+    >
       <Bubble side="left">금요일에 뭐 할까?</Bubble>
       <Bubble side="right">아무거나~</Bubble>
       <Bubble side="left">난 다 좋아</Bubble>

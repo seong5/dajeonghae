@@ -21,15 +21,22 @@ export const TERMS_URL = 'https://lively-sulfur-a39.notion.site/3c0a3d41f82e8183
 export const PRIVACY_URL = 'https://lively-sulfur-a39.notion.site/3c0a3d41f82e8134b4d6cdb06fdcef82';
 
 /**
- * 이용자가 동의한 약관 버전. docs/legal/terms.md 상단의 버전과 같은 값이어야 한다.
+ * 이용자가 동의한 약관의 **시행일**. docs/legal/terms.md 머리말의 시행일과 같아야 한다.
  *
- * 약관 제3조가 「변경 시 7일 전 고지 + 계속 이용하면 동의」를 약속하는데, 어느 버전에
+ * 약관 제3조가 「변경 시 7일 전 고지 + 계속 이용하면 동의」를 약속하는데, 어느 문서에
  * 동의했는지 남기지 않으면 그 약속을 검증할 방법이 없다. 로그인 화면의 동의 체크박스가
  * 이 값을 profiles.terms_version 에 적는다 (20260902060200_terms_consent.sql).
  *
- * 약관 본문을 실질적으로 고치면 여기도 올릴 것.
+ * 값이 x.y.z 가 아니라 날짜인 이유는 docs/legal/README.md 의 버전 규칙에 있다.
+ * 요약하면 법(개인정보 보호법 제30조)이 요구하는 것이 시행 시기이고, 날짜를 쓰면
+ * 이 값만으로 어느 문서인지 바로 알 수 있기 때문이다. 앱 버전과는 묶지 않는다.
+ *
+ * 2026-09-19 이전에는 '1.0.0' · '1.1.0' 을 적었다. 그 기록은 증적이라 고치지 않았고,
+ * 무엇을 가리키는지는 README 의 매핑표에 있다.
+ *
+ * 약관 본문을 실질적으로 고치면 terms.md 의 시행일과 여기를 **같이** 바꿀 것.
  */
-export const TERMS_VERSION = '1.1.0';
+export const TERMS_VERSION = '2026-09-02';
 
 /**
  * 문의처. App Store 지침 1.2 가 UGC 앱에 개발자 연락처 게시를 요구해서
