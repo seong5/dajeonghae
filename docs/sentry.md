@@ -35,6 +35,11 @@
 사용자 22명 규모에서 조일 것은 **리플레이 50건** 하나뿐이라, 거기만 아껴 쓰면
 나머지는 마음껏 켜도 됩니다.
 
+> ⚠️ **리플레이는 처음 석 달 동안 안 조입니다.** 신규 가입자에게 **첫 3개월 5,000/월**을
+> 주기 때문입니다. 그 뒤 **50/월로 떨어지는데 알려 주지 않습니다** — 쓰던 대로 두면
+> 어느 날부터 리플레이가 조용히 안 쌓입니다.
+> 3개월째에 `replaysOnErrorSampleRate` 를 손볼 것 (2-5 · 10장 8번).
+
 ---
 
 ## 0. 붙이기 전에 알아야 할 것
@@ -138,18 +143,70 @@ Sentry 가 메이저를 8 로 올린 뒤 `bundledNativeModules.json` 이 죽은 
 
 ---
 
-## 2. 계정과 프로젝트
+## 2. 콘솔에서 할 일
 
-1. Sentry 가입 → 조직 생성 (**지역: US** — 1장)
-2. 프로젝트 생성 — 플랫폼 `React Native`
-3. 받아 둘 값 넷
+여기까지가 **사람이 손으로 하는 부분**입니다. 3장부터는 코드입니다.
 
-| 값 | 어디서 | 앱에 넣어도 되나 |
+### ⛔ 2-1. 가입과 조직 생성 — 되돌릴 수 없는 선택이 여기 있습니다
+
+1. `sentry.io/signup`
+2. **Create a New Organization** 화면의 **Data Storage Location** 드롭다운 → **US**
+3. 만든 뒤 **Organization Settings 에서 지역을 눈으로 확인**
+
+**US 인 이유는 1장에 있습니다.** 한 번 고르면 못 바꾸고, SaaS 에는 US → EU 이전 수단
+자체가 없습니다 — 바꾸려면 조직을 새로 만드는 수밖에 없습니다.
+
+### 2-2. 프로젝트 생성
+
+플랫폼 **`React Native`**, 프로젝트 이름이 그대로 slug 가 됩니다 (`dajeonghae`).
+
+**Products** 는 5장 `Sentry.init` 과 맞춰 고릅니다.
+
+| 항목 | 선택 | 대응하는 설정 |
 | --- | --- | --- |
-| **DSN** | Settings → Projects → Client Keys | ✅ 공개값입니다 |
-| **organization slug** | Organization Settings | ✅ |
+| Error monitoring | 항상 켜짐 | — |
+| Tracing | ✅ | `tracesSampleRate` |
+| Logging | ✅ | `enableLogs` |
+| Session replay | ✅ | `replaysOnErrorSampleRate` (에러 때만) |
+| Profiling | ❌ | 무료 플랜에 없음 (「하지 않기로 한 것」) |
+| Application Metrics | ❌ | 쓰지 않음 |
+
+이 체크박스는 **온보딩이 보여 줄 예시 코드만 바꿉니다.** 실제로 무엇이 켜지는지는 5장 코드가 정합니다.
+
+> ⚠️ **온보딩 화면이 보여 주는 설치 명령을 따라하지 마세요.** Expo 고정판(7.11)을
+> 깔라고 안내합니다. 설치는 **3장**대로 `8.27.0` 을 직접 지정합니다 (이유는 0-2).
+
+### 2-3. 받아 둘 값 넷
+
+| 값 | 경로 | 앱에 넣어도 되나 |
+| --- | --- | --- |
+| **DSN** | Settings → Projects → 프로젝트 → **Client Keys (DSN)** | ✅ 공개값입니다 |
+| **organization slug** | Settings (Organization Settings) | ✅ |
 | **project slug** | Settings → Projects | ✅ |
-| **Organization Auth Token** | Developer Settings → Auth Tokens | ⛔ **절대 안 됩니다** |
+| **Organization Auth Token** | Settings → **Developer Settings → Auth Tokens** | ⛔ **절대 안 됩니다** |
+
+> ⚠️ **Auth Token 은 만든 직후 한 번만 보입니다.** 놓치면 다시 발급해야 합니다.
+> 소스맵 업로드용이고, 목적지는 `.env` 가 아니라 **EAS 환경변수**입니다 (4-3).
+
+### ⭐ 2-4. 개인정보 설정 — 방침에 이미 공개한 약속입니다
+
+처리방침 1-4 에 **「IP 주소도 저장하지 않도록 설정했습니다」** 를 이미 게시했습니다.
+**콘솔에서 막지 않으면 그 문장이 거짓이 됩니다.**
+
+Settings → **Security & Privacy**. **조직과 프로젝트 양쪽에 같은 항목이 있으니 둘 다** 보세요.
+
+| 항목 | 어떻게 | 왜 |
+| --- | --- | --- |
+| **Prevent Storing of IP Addresses** | **켜기** | 코드의 `sendDefaultPii: false` 와 **서버에서 이중으로**. 처리방침 1-4 의 약속 |
+| **Data Scrubber** | 기본 켜짐 — **끄지 마세요** | `password` · `token` · `secret` 류를 서버가 한 번 더 걸러 줍니다 |
+| **Additional Sensitive Fields** | **`hint` 추가** | PostgREST 의 `error.hint` 는 `babel.config.js:12-23` 주석이 「데이터 조각이 들어온다」고 지목한 값입니다. 6-1 표에서 ⛔ 로 분류했고, 여기서 서버 쪽 그물을 하나 더 겁니다 |
+
+### 2-5. 쿼터 보호
+
+- **Spike Protection 켜기** — 한 번의 폭주로 월 쿼터를 통째로 태우는 것을 막습니다.
+  에러 5k/월이라 버그 하나가 루프를 돌면 하루에 다 씁니다
+- **리플레이는 3개월 뒤에 조여옵니다** (위 「왜 필요한가」의 경고).
+  달력에 적어 두고 그때 `replaysOnErrorSampleRate` 를 낮추세요
 
 ---
 
@@ -211,7 +268,7 @@ Hermes 를 쓰므로(`ios/Podfile.properties.json`) `.hbc` 기준 소스맵이 �
 
 | 이름 | 어디에 | 비고 |
 | --- | --- | --- |
-| `EXPO_PUBLIC_SENTRY_DSN` | `.env` · `.env.example` 의 **「클라이언트 노출 OK」 블록** | DSN 은 공개값 |
+| `EXPO_PUBLIC_SENTRY_DSN` | **EAS 환경변수 — `production` 에만.** `.env` 에는 넣지 않습니다 | DSN 은 공개값이라 visibility 는 `plaintext` |
 | `SENTRY_AUTH_TOKEN` | **EAS 환경변수** (+ `.env.example` 의 「앱에 넣지 마세요」 블록에 안내) | 목적지가 Supabase 시크릿이 **아니라** EAS 입니다 |
 
 ```bash
@@ -221,6 +278,20 @@ eas env:create --name SENTRY_AUTH_TOKEN --value "<token>" --visibility secret \
 
 `docs/release-ios.md:165-182` 에 기존 등록 절차가 있습니다.
 ⚠️ **등록 안 하면 빌드는 성공한 채 소스맵만 조용히 안 올라갑니다.**
+
+**DSN 을 `production` 환경에만 두는 이유 — 실제 이용자만 보기 위해서입니다.**
+`!__DEV__` 는 개발 서버만 막습니다. **preview(내부 배포) 빌드와 로컬 Release 빌드는
+`__DEV__ === false` 라 그대로 보냅니다.** `eas.json` 의 production 프로필만
+`"environment": "production"` 을 쓰므로, DSN 을 거기에만 두면 스토어에 나가는 빌드에만
+박히고 나머지는 전부 꺼집니다. 코드 조건이 아니라 **값이 있는 곳**으로 막는 것입니다.
+
+**production 빌드 전에** 등록합니다 — 빌드 시점에 번들에 박히는 값이라 나중에 넣으면
+그 빌드에는 없습니다. 데이터가 나가기 시작하는 시점은 이 등록이 아니라 **출시**가 정합니다(9장).
+
+```bash
+eas env:create --name EXPO_PUBLIC_SENTRY_DSN --value "<dsn>" --visibility plaintext \
+  --environment production
+```
 
 `src/lib/env.ts` 를 고칠 때 두 가지:
 
@@ -236,41 +307,18 @@ eas env:create --name SENTRY_AUTH_TOKEN --value "<token>" --visibility secret \
 `app/_layout.tsx` — `import '../global.css'` 바로 아래, **모듈 최상위**에서.
 `env.isConfigured` 분기(`:54-60`)보다 **위**여야 `SetupNeeded` 경로도 계측됩니다.
 
-```ts
-Sentry.init({
-  dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
-  enabled: !!process.env.EXPO_PUBLIC_SENTRY_DSN && !__DEV__,
+설정 값과 각 값의 근거는 **`app/_layout.tsx` 의 `Sentry.init` 주석**에 있습니다 —
+여기에 옮겨 적으면 한쪽만 고쳐집니다. 고를 때 따진 것만 적습니다.
 
-  // 이용자 식별자를 붙이지 않기로 했다. IP·쿠키·기기명도 함께 꺼진다.
-  sendDefaultPii: false,
-
-  // 무료 한도: 스팬 5M/월. 사용자 22명 규모라 1.0 이어도 한참 남는다.
-  tracesSampleRate: 1.0,
-  enableLogs: true,
-
-  // 리플레이만 50건/월이라 조인다. 정상 세션은 안 찍고 에러 때만 남긴다.
-  replaysSessionSampleRate: 0,
-  replaysOnErrorSampleRate: 1.0,
-
-  integrations: [
-    Sentry.expoRouterIntegration(),   // reactNavigationIntegration 은 따로 넣지 않는다
-    Sentry.mobileReplayIntegration({ maskAllText: true, maskAllImages: true }),
-  ],
-  beforeSend,   // 6장
-});
-```
-
-그리고 기본 내보내기를 감쌉니다.
-
-```ts
-function RootLayout() { /* 지금 그대로 */ }
-
-export default Sentry.wrap(RootLayout);
-```
-
-- `enabled: !__DEV__` — 개발 중 노이즈로 5k 쿼터를 태우지 않기 위함이고,
-  `src/hooks/usePushRegistration.ts:16-20` 의 **「안 되는 환경에서는 조용히 넘어간다」**
-  관례와 같은 결입니다
+- `sendDefaultPii: false` · `setUser` 없음 — 이용자 식별자를 붙이지 않는다 (정해진 방침)
+- `tracesSampleRate: 1.0` — 스팬 5M/월이라 22명 규모에서는 전부 찍어도 남는다
+- 리플레이는 `replaysSessionSampleRate: 0` · `replaysOnErrorSampleRate: 1.0` —
+  한도가 50/월이라 에러 때만. **화면 글자·이미지는 전부 가린다**(남의 닉네임·후보 이름)
+- `beforeSend` · `beforeSendTransaction` · `beforeBreadcrumb` — 6-2
+- `export default Sentry.wrap(RootLayout)` 로 감싼다
+- `enabled: !!dsn && !__DEV__` — 끄는 주된 수단은 **DSN 이 production 에만 있는 것**(4-3)이고,
+  `!__DEV__` 는 누가 `.env` 에 DSN 을 넣었을 때의 이중 안전장치.
+  `src/hooks/usePushRegistration.ts:16-20` 의 「안 되는 환경에서는 조용히 넘어간다」와 같은 결입니다
 - DSN 이 없으면 조용히 꺼집니다. `SetupNeeded` 흐름을 건드리지 않습니다
 
 ---
@@ -279,50 +327,59 @@ export default Sentry.wrap(RootLayout);
 
 **0-3 때문에 이 장을 건너뛰면 Sentry 를 달아도 한국어 문구만 쌓입니다.**
 
-### 6-1. `console.warn` 을 브레드크럼으로
+### 6-1. `console.warn` → `src/lib/report.ts`
 
-지금 패턴 (`src/stores/planStore.ts:401` 외 42곳):
+예전 패턴:
 
 ```ts
 console.warn('정하기를 불러오지 못했어요', code, message, hint);
 throw new Error('정하기를 불러오지 못했어요');
 ```
 
-`src/lib/report.ts`(신설) 하나를 거치게 합니다 — **개발에서는 지금처럼 `console.warn`,
-릴리스에서는 Sentry 브레드크럼.** 호출부는 한 줄만 바뀝니다.
+`console.warn` 한 줄을 `reportError('정하기를 불러오지 못했어요', error)` 로 바꿨습니다.
+개발에서는 **예전과 같은 모양으로** 콘솔에 찍히고(hint 까지), 릴리스에서는 Sentry 로 갑니다.
 
-**무엇을 보내고 무엇을 가릴지는 babel 주석이 이미 답을 줬습니다.**
+⚠️ **처음 계획은 「브레드크럼으로」였는데 그걸로는 부족했습니다.** 화면이 스토어의
+throw 를 전부 잡아 Alert 으로 바꾸므로 **처리 안 된 예외가 없고, 따라서 이벤트가 생기지
+않습니다.** 브레드크럼은 이벤트에 딸려 가는 것이라 이벤트가 없으면 아무도 못 봅니다.
+그래서 둘로 나눴습니다.
+
+| 함수 | 언제 | 릴리스에서 |
+| --- | --- | --- |
+| `reportError` | 원인을 찾아야 하는 실패 — 조회 실패, RPC 실패, `[설정]` 경고 | **이벤트.** `fingerprint: [문구, code]` 로 묶어 루프 하나가 쿼터를 다 쓰지 않게 |
+| └ 단, 예상된 실패 | 오프라인(`Network request failed`) · `PGRST303` · Apple 취소 | 브레드크럼만 |
+| `reportNote` | 기록만 하면 되는 것 — 옛 사진 정리 실패, 시계 어긋남 재시도 | 브레드크럼 |
+
+**보낼 것과 가릴 것은 babel 주석이 이미 답을 줬습니다.**
 
 | 항목 | 보낼까 | 이유 |
 | --- | --- | --- |
-| PostgREST `code` (`PGRST116` 등) | ✅ | 원인을 가르는 핵심. 개인정보 아님 |
-| `message` | ✅ | 영어 기술 문구 |
+| PostgREST `code` (`PGRST116` 등) | ✅ tag | 원인을 가르는 핵심. 개인정보 아님 |
+| `message` | ✅ extra | 영어 기술 문구 |
 | `hint` | ⛔ | **데이터 조각이 들어옵니다.** babel 주석이 지목한 값 |
 | 사용자·그룹 UUID | ⛔ | 같은 이유 |
-| 화면 경로 | ✅ | 어디서 났는지 |
+| 화면 경로 | ✅ | 어디서 났는지 (UUID 는 가려짐) |
 
-### 6-2. `beforeSend` 로 한 번 더 거르기
+### 6-2. 보내기 직전의 그물 — `scrubEvent` · `scrubBreadcrumb`
 
-- UUID 를 정규식으로 마스킹
-- 예상된 실패(사용자 취소 등)는 `null` 을 돌려 아예 안 보냄
-- 이 저장소는 에러를 **사용자용 한국어로 치환해 던지므로**, 기술적 원인을 잃지 않으려면
-  `Error.cause` 에 원본을 달아 보내는 방식이 깔끔합니다
+`report.ts` 를 거치지 않는 것도 있습니다 — 내비게이션 경로(`/group/<id>`),
+Supabase 요청 URL 의 `?id=eq.<id>`, Postgres 에러 원문의 `Key (group_id)=(…)`.
+그래서 **모든 이벤트·트랜잭션·브레드크럼**을 한 번 더 훑습니다.
 
-### 6-3. 지금 삼켜지는 것들
+- 문자열 안의 UUID → `<uuid>`
+- `hint` 키는 삭제 (콘솔의 Global Sensitive Fields 와 이중)
+- ⛔ **`debug_id` 는 건드리지 않습니다.** UUID 모양이라 같이 가리면 소스맵이 짝을 못 찾아
+  스택이 번들 오프셋으로만 보입니다. `user` 도 SDK 가 넣는 설치 ID(Crash Free Users 집계용,
+  우리 식별자 아님)라 둡니다. 제외 목록은 `report.ts` 의 `KEEP`
 
-| 패턴 | 건수 | 대표 |
-| --- | --- | --- |
-| `.catch(() => undefined)` — 완전 무음 | 13 | `app/(tabs)/index.tsx:83-85` |
-| `catch {}` | 8 | `app/(tabs)/calendar.tsx:55` |
-| `void fn()` 인데 `.catch` 없음 | 57 | `src/hooks/useRealtimePlan.ts:48,56` |
+### 6-3. 삼켜지는 것들 — 어디까지 손댔나
 
-⚠️ 특히 `src/stores/authStore.ts:112` 의 `setTimeout(() => void get().refreshProfile(), 0)` 은
-**타이머 콜백이라 어떤 ErrorBoundary 로도 못 잡습니다.**
-
-전부 한 번에 고칠 필요는 없습니다. **의도적으로 삼키는 것은 그대로 두되
-`Sentry.captureException` 만 한 줄 더하는 방식**이면 동작이 안 바뀝니다.
-
----
+| 패턴 | 처리 |
+| --- | --- |
+| 스토어·훅·lib 의 `console.warn` | **전부 `reportError` / `reportNote` 로** |
+| `src/stores/authStore.ts` `onAuthStateChange` 안의 `setTimeout(… refreshProfile …)` | `.catch(reportError)` 추가 — **타이머 콜백이라 어떤 ErrorBoundary 로도 못 잡는 자리** |
+| 화면의 `.catch(() => undefined)` · `catch {}` | **그대로.** 스토어가 이미 보고했으므로 여기서 또 보내면 이중 보고 |
+| 경고 없이 던지는 `throw new Error(…)` | 그대로. 대부분 입력 검증 문구(「이름을 적어 주세요」)라 보고할 대상이 아님 |
 
 ## 7. 빌드와 소스맵
 
@@ -353,9 +410,9 @@ throw new Error('정하기를 불러오지 못했어요');
 > ⛔ **Notion 페이지를 새로 만들면 안 됩니다** (`docs/legal/README.md:35-37`).
 > URL 해시가 바뀌면 `src/lib/legal.ts:20-21` 과 스토어 콘솔 링크가 **동시에 죽습니다.**
 
-### 8-1. `docs/legal/privacy.md` — 시행일 2026-10-19 ✅
+### 8-1. `docs/legal/privacy.md` — 시행일 2026-09-29 ✅
 
-30일 고지 기준 (8-3). 직전 시행분은 2026-09-02 입니다.
+7일 고지 기준 (8-3). 직전 시행분은 2026-09-02 입니다.
 
 > 이 개정과 함께 **문서 버전 표기를 `v1.2.0` 같은 번호에서 시행일로 바꿨습니다.**
 > 이유와 규칙은 `docs/legal/README.md` 의 「버전 규칙」에 있습니다.
@@ -404,8 +461,13 @@ throw new Error('정하기를 불러오지 못했어요');
 > 이용자에게 불리한 변경은 **30일 전**에 알립니다.
 
 - **「공지 페이지」가 고지 수단으로 이미 명시**돼 있어, 노션 갱신이 약속한 수단에 맞습니다.
-- 「국외 이전 사업자가 하나 늘었다」는 **불리한 변경으로 볼 여지가 커서 30일**을 잡았습니다.
-  7일로 줄일 수도 있지만 다툼의 여지를 남깁니다.
+- 처음에는 「국외 이전 사업자가 하나 늘었다」를 **불리한 변경으로 볼 여지가 커서 30일**
+  (시행일 2026-10-19)을 잡았습니다.
+- ⚠️ **2026-09-22 에 7일(시행일 2026-09-29)로 앞당겼습니다.** Sentry 를 넣은 업데이트를
+  바로 제출하기로 해서입니다. 7일은 날짜를 바꾼 공지를 다시 올린 9/22 부터 셉니다
+  (9/19 첫 공지부터 세면 9/26 이지만, 바뀐 날짜까지 알린 시점을 기준으로 삼아야 다툼이 적습니다).
+  **남는 위험** — 같은 9장이 「불리한 변경은 30일」이라 적고 있어, 국외 이전 추가를
+  불리한 변경으로 보는 해석이 나오면 7일은 모자랍니다. 출시 일정을 위해 받아들인 위험입니다.
 - ⚠️ **한계는 남습니다.** 이용자가 직접 열어 보지 않으면 모릅니다.
   재고지 모달은 필요해지면 **별도 작업**입니다.
 
@@ -417,14 +479,22 @@ throw new Error('정하기를 불러오지 못했어요');
 
 1. ✅ Sentry 설정 확정 (5·6장의 수집 범위) — 문서에 쓸 「수집 항목」이 여기서 정해짐
 2. ✅ `.md` 개정 → 커밋 → **같은 Notion 페이지 편집** (편집은 수동)
-3. 고지 기간 — 시행일 2026-10-19 까지
-4. 코드 작업 (3~7장) — **그동안 DSN 없이 꺼둔 채** 진행. 데이터가 안 나가므로 병행 가능
-5. `release-ios.md` 라벨표는 갱신됨 → **App Store Connect 의 App Privacy 재신고**
-6. 빌드 → 제출
+3. 고지 기간 — 시행일 **2026-09-29** 까지 (8-3). Notion 처리방침의 시행일·예고 배너도 같은 날짜로
+4. **콘솔 작업 (2장)** — 조직·프로젝트 생성, 값 넷 확보, **개인정보 설정(2-4)**.
+   여기까지 사람이 손으로 합니다
+5. 코드 작업 (3~7장) — **그동안 DSN 없이 꺼둔 채** 진행. 데이터가 안 나가므로 병행 가능
+6. **EAS `production` 에 `EXPO_PUBLIC_SENTRY_DSN` 등록** (4-3) — 빌드 전에
+7. `release-ios.md` 라벨표는 갱신됨 → **App Store Connect 의 App Privacy 재신고**
+8. production 빌드 → **「이 버전을 수동으로 출시」로 제출** → ⛔ **시행일(9/29) 이후에 출시.**
+   심사가 먼저 통과해도 출시 버튼을 누르기 전에는 데이터가 한 건도 나가지 않습니다.
+   코드에 날짜 조건을 넣지 않고 이 버튼 하나로 막습니다
 
 > **왜 꺼둔 채로 먼저 붙이나** — 배포가 깨질 만한 요소(네이티브 pod · metro 직렬화기)가
-> 전부 4번에 몰려 있는데, DSN 이 없으면 `Sentry.init` 이 비활성이라 **데이터가 한 건도
+> 전부 5번에 몰려 있는데, DSN 이 없으면 `Sentry.init` 이 비활성이라 **데이터가 한 건도
 > 나가지 않습니다.** 빌드 위험을 법무와 분리해 단독으로 검증할 수 있습니다.
+
+---
+
 ## 10. 검증
 
 테스트 러너도 린터도 없으므로 아래로 확인합니다.
@@ -433,11 +503,12 @@ throw new Error('정하기를 불러오지 못했어요');
 | --- | --- | --- |
 | 1 | 타입 | `npm run typecheck` |
 | 2 | **설치 버전** | `npm ls @sentry/react-native` 가 `8.27.0` 인지, `package.json` 에 `expo.install.exclude` 가 있는지 (0-2 · 3장) |
-| 3 | 개발 빌드 이벤트 | `Sentry.captureException(new Error('test'))` 를 임시로 넣고 대시보드에 뜨는지 (`enabled: !__DEV__` 라 이때만 조건을 풀어야 함) |
+| 3 | 이벤트 수신 | **production 빌드만 보내므로** 개발 빌드로는 확인할 수 없습니다. production 빌드를 TestFlight 로 받아 일부러 실패를 내고 대시보드에 뜨는지. 오프라인 실패는 브레드크럼이라 이벤트가 안 생기니, 권한 오류처럼 뜻밖의 실패를 내야 합니다. 개발 중에는 대신 콘솔에 `reportError` 가 예전 모양으로 찍히는지 봅니다 |
 | 4 | ⭐ **소스맵 심볼화** | EAS 프로덕션 빌드 → 일부러 에러 → 스택이 **`planStore.ts:401` 처럼 파일·줄로** 보이는지. 축약된 번들 오프셋만 보이면 소스맵이 안 올라간 것 |
-| 5 | 꺼진 경로 | `.env` 에서 DSN 을 빼고 앱이 평소처럼 뜨는지. `SetupNeeded` 가 뜨면 `isConfigured` 판정에 DSN 을 잘못 넣은 것 |
+| 5 | 꺼진 경로 | DSN 없이(개발·preview) 앱이 평소처럼 뜨는지. `SetupNeeded` 가 뜨면 `isConfigured` 판정에 DSN 을 잘못 넣은 것. 대시보드의 environment 가 `production` 하나뿐인지도 |
 | 6 | **리플레이 마스킹** | 리플레이 하나를 열어 **닉네임·후보 이름·그룹 이름이 가려졌는지 눈으로.** 남의 개인정보가 찍히는 자리라 꼭 봐야 함 |
-| 7 | 쿼터 | 며칠 뒤 소모량 확인. 리플레이 50건이 먼저 차면 `replaysOnErrorSampleRate` 를 낮춤 |
+| 7 | ⭐ **콘솔 설정 실효** | 이벤트 하나를 열어 **IP 주소·UUID·`hint` 가 안 들어갔는지** raw payload 로 확인. 2-4 를 켰다고 믿지 말고 실제로 안 오는지 볼 것 — 처리방침 1-4 가 이용자에게 약속한 내용입니다 |
+| 8 | 쿼터 | 며칠 뒤 소모량 확인. **리플레이는 3개월째에 50/월로 떨어집니다** — 그때 `replaysOnErrorSampleRate` 를 낮춤 |
 
 ---
 
