@@ -16,6 +16,7 @@
 const rawSupabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const rawSupabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 const rawAppScheme = process.env.EXPO_PUBLIC_APP_SCHEME;
+const rawSentryDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
 
 /** .env.example 의 자리표시자를 실제 값으로 착각하지 않게 걸러낸다. */
 function clean(value: string | undefined): string | null {
@@ -33,6 +34,8 @@ export const env = {
   supabaseUrl,
   supabaseAnonKey,
   appScheme: clean(rawAppScheme) ?? 'dajeonghae',
+  /** 없으면 오류 추적만 꺼진다. 앱이 못 뜰 이유는 아니라서 isConfigured 에 넣지 않는다. */
+  sentryDsn: clean(rawSentryDsn),
   /** Supabase 없이는 아무것도 못 하므로 이 둘만 필수로 본다. */
   isConfigured: Boolean(supabaseUrl && supabaseAnonKey),
 } as const;

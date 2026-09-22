@@ -82,6 +82,20 @@ export function formatRelativeDay(value: string | Date): string {
   return `${-days}일 지남`;
 }
 
+/**
+ * 오늘이거나 내일인가.
+ *
+ * 확정 화면이 「공유하기」와 「길찾기」 중 무엇을 앞세울지 가르는 데 쓴다. 두 버튼은
+ * 서로 다른 시점의 일이라서다 — 공유는 정해진 직후, 길찾기는 만나러 가는 날.
+ *
+ * formatRelativeDay 의 문자열을 비교해서 알아내지 않는다. 그러면 문구를 고치는 순간
+ * 버튼 색이 조용히 따라 바뀐다.
+ */
+export function isTodayOrTomorrow(value: string | Date): boolean {
+  const days = differenceInCalendarDays(toDate(value), new Date());
+  return days === 0 || days === 1;
+}
+
 /** 8월 11일 (월) 오후 7:30 ~ 9:30 — 같은 날이면 끝 시각만 짧게 */
 export function formatRange(start: string | Date, end: string | Date): string {
   const startDate = toDate(start);
@@ -202,6 +216,24 @@ export function greetingLead(now: Date = new Date()): string {
 export function isClosingSoon(closesAt: string | Date): boolean {
   const minutes = differenceInMinutes(toDate(closesAt), new Date());
   return minutes > 0 && minutes <= 30;
+}
+
+/**
+ * 마감 시각이 이미 지났는지.
+ *
+ * `isClosingSoon` 의 짝입니다 — 그쪽은 `minutes > 0` 이라 **마감되는 순간 false 로
+ * 떨어집니다.** 그래서 이 판정이 없으면 정하기 머리가 「고르는 중」(soon=false 의
+ * 평상시 문구)과 「마감됐어요」(남은 시간 문장)를 **동시에** 말합니다.
+ *
+ * 확정은 매분 도는 pg_cron 이 찍으므로 **마감 시각과 `status` 가 어긋나는 구간이 늘
+ * 1분쯤 있습니다.** 그 사이를 화면이 알아보라고 둔 것입니다 — 그때 투표를 눌러도
+ * 서버가 막으므로, 화면도 같이 닫아야 눌러 보고 실패하는 일이 없습니다.
+ *
+ * 경계는 `timeLeftAmount` 와 **같은 식(`minutes <= 0`)** 을 씁니다. 둘이 어긋나면
+ * 「마감됐어요」라고 적힌 화면에서 투표가 되는 순간이 생깁니다.
+ */
+export function isPastDeadline(closesAt: string | Date): boolean {
+  return differenceInMinutes(toDate(closesAt), new Date()) <= 0;
 }
 
 /** 1.2km / 350m */

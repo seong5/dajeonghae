@@ -94,6 +94,14 @@ export default function GroupSettingsScreen() {
       return;
     }
 
+    // 이름을 지우고 완료를 누르면 빈 문자열로 저장하러 갔다. 만들 때는 막는데
+    // (create-group · new-plan · edit 전부 trim 검사) 고칠 때만 뚫려 있었다.
+    // 편집 모드에 남긴다 — 나가 버리면 무엇이 잘못됐는지 볼 자리가 없다.
+    if (!name.trim()) {
+      setError('그룹 이름은 비워 둘 수 없어요');
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -619,7 +627,8 @@ function MemberRow({
       {showActions ? (
         <Pressable
           onPress={onManage}
-          hitSlop={12}
+          // 19 + 14×2 = 47. 정하기 상세의 같은 ⋯ 와 값을 맞춘다 — 12 면 43 이라 모자란다.
+          hitSlop={14}
           accessibilityRole="button"
           accessibilityLabel={`${name} 관리`}
         >

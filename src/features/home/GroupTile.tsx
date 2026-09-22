@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 
 import { GroupAvatar } from '@/components/GroupAvatar';
+import { AvatarStack } from '@/components/ui';
 import type { GroupSummary } from '@/stores/groupStore';
 
 /**
@@ -35,10 +36,11 @@ export function GroupTile({ group, onPress }: { group: GroupSummary; onPress: ()
         {group.name}
       </Text>
 
-      {/* 인원을 못 셌으면 (memberCount === null) 줄 자체를 그리지 않는다. */}
-      {group.memberCount === null ? null : (
-        <Text className="text-[10.5px] text-ink-subtle">{group.memberCount}명</Text>
-      )}
+      {/* 「N명」 숫자 대신 얼굴을 세운다 — 누가 있는지가 숫자보다 먼저 읽히고, 넘치는 수는
+          마지막 칸의 +N 이 말해 주므로 숫자를 따로 두면 같은 말이 두 번이다.
+          얼굴을 못 읽었으면(faces === null) 줄 자체를 그리지 않는다 — memberCount 와 같은 규칙.
+          xs 인 것은 자리 때문이다. 좁은 타일 안폭이 84px 뿐이라 sm 으로는 넷이 안 들어간다. */}
+      <AvatarStack members={group.faces} limit={4} size="xs" showOverflow />
     </Pressable>
   );
 }

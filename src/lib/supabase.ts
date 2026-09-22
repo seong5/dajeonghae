@@ -8,6 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import { AppState, Platform } from 'react-native';
 
 import { env } from '@/lib/env';
+import { reportNote } from '@/lib/report';
 import type { Database } from '@/types/database';
 
 // ============================================================
@@ -139,8 +140,7 @@ const fetchRetryingClockSkew: typeof fetch = async (input, init) => {
   // 쿼리스트링을 떼고 경로만 남긴다. PostgREST 의 필터는 `?id=eq.<uuid>` 처럼
   // 사용자·그룹 식별자를 그대로 달고 있는데, 개발 중 콘솔과 기기 로그에 남길 이유가
   // 없다. 어느 테이블이었는지만 알면 충분하다.
-  // (릴리스에서는 transform-remove-console 이 이 줄을 통째로 지운다.)
-  console.warn(
+  reportNote(
     `시계 어긋남(${CLOCK_SKEW_CODE}) — ${CLOCK_SKEW_RETRY_MS}ms 뒤 한 번만 다시 보내요`,
     String(typeof input === 'string' ? input : (input as Request).url ?? input).split('?')[0],
   );

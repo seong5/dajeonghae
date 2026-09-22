@@ -9,6 +9,7 @@ import { unregisterPushToken } from '@/hooks/usePushRegistration';
 import { env } from '@/lib/env';
 import { AVATAR_BUCKET, removeUploadedImage, uploadPublicImage } from '@/lib/imageUpload';
 import { TERMS_VERSION } from '@/lib/legal';
+import { reportError, reportNote } from '@/lib/report';
 import { startSessionAutoRefresh, supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
@@ -109,7 +110,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (event === 'TOKEN_REFRESHED' && get().profile) return;
       // supabase-js 는 이 콜백 안에서 다른 supabase 호출을 하지 말라고 안내한다
       // (Auth 내부 락을 잡은 채 실행되어 교착이 날 수 있다). 다음 틱으로 미룬다.
-      setTimeout(() => void get().refreshProfile(), 0);
+      // 타이머 콜백이라 여기서 던지면 어떤 화면도 잡지 못한다.
+      setTimeout(() => {
+        get()
+          .refreshProfile()
+          .catch((caught) => reportError('프로필을 새로 불러오지 못했어요', caught));
+      }, 0);
     });
 
     return () => listener.subscription.unsubscribe();
@@ -151,10 +157,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       // 메일 확인이 켜져 있으면 세션 없이 사용자만 만들어진다.
       if (!data.session) {
-        throw new Error(
-          '가입 확인 메일을 보냈어요. 메일함을 확인하거나, ' +
-            'Supabase 대시보드에서 Confirm email 을 꺼 주세요.',
-        );
+        reportError('세션 없이 사용자만 생겼어요 — Authentication → Confirm email 이 켜져 있습니다.');
+        throw new Error('가입 확인 메일을 보냈어요. 메일함을 확인해 주세요.');
       }
     } finally {
       set({ signingIn: false });
@@ -247,7 +251,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
         // 애플이 준 ASAuthorizationError 코드를 남긴다. 이게 없으면 「가입을 완료할 수
         // 없습니다」가 떴을 때 원인을 찍어서 맞히는 수밖에 없다.
-        console.warn('[apple] signInAsync 실패', failure.code, failure.message);
+        reportError('[apple] signInAsync 실패', failure);
 
         // 시트에서 「취소」를 누른 것은 실패가 아니다. 카카오의 access_denied 와
         // 똑같이 조용히 돌아간다 — 방금 그만두기로 한 사람에게 재시도를 권하지 않는다.
@@ -267,7 +271,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       if (error) {
         // describeAuthError 가 모르는 문구를 전부 뭉개므로 원문을 따로 남긴다.
-        console.warn('[apple] signInWithIdToken 실패', error.status, error.code, error.message);
+        reportError('[apple] signInWithIdToken 실패', error);
         throw new Error(describeAuthError(error.message, 'Apple'));
       }
 
@@ -283,7 +287,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // signOut 보다 **앞**이어야 한다 (이유는 unregisterPushToken 쪽에).
     // 실패해도 로그아웃은 계속한다 — 토큰 한 줄 때문에 막을 일이 아니다.
     await unregisterPushToken().catch((caught) => {
-      console.warn('로그아웃 전 푸시 토큰을 지우지 못했어요', caught);
+      reportNote('로그아웃 전 푸시 토큰을 지우지 못했어요', caught);
     });
 
     await supabase.auth.signOut();
@@ -300,7 +304,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // 더 이상 지울 수 없습니다. 지울 수 있을 때 지웁니다.
     // 실패해도 탈퇴는 계속 진행합니다 — 사진 한 장 때문에 탈퇴를 막을 수는 없습니다.
     await removeUploadedImage(AVATAR_BUCKET, get().profile?.avatar_url).catch((caught) => {
-      console.warn('탈퇴 전 프로필 사진을 지우지 못했어요', caught);
+      reportNote('탈퇴 전 프로필 사진을 지우지 못했어요', caught);
     });
 
     // 무엇이 지워지고 무엇이 남는지는 전부 서버가 정합니다
@@ -308,7 +312,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // 한 트랜잭션이라, 앱이 순서를 흉내 내면 중간에 끊겼을 때 어긋납니다.
     const { error } = await supabase.rpc('delete_account');
     if (error) {
-      console.warn('탈퇴하지 못했어요', error.code, error.message);
+      reportError('탈퇴하지 못했어요', error);
       throw new Error('탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요.');
     }
 
@@ -326,7 +330,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (caught) {
       // 저장소에 토큰이 남았더라도, 다음 갱신 시도가 실패하면 auth-js 가
       // SIGNED_OUT 을 쏘고 initialize 의 리스너가 상태를 맞춰 줍니다.
-      console.warn('탈퇴 뒤 세션 정리에 실패했어요', caught);
+      reportNote('탈퇴 뒤 세션 정리에 실패했어요', caught);
     }
 
     // 성공·실패와 무관하게 상태는 내려놓습니다. status 가 signedOut 이 되면
@@ -345,7 +349,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       .maybeSingle();
 
     if (error) {
-      console.warn('프로필을 불러오지 못했어요', error.code, error.message);
+      reportError('프로필을 불러오지 못했어요', error);
       return;
     }
     set({ profile: data });
@@ -407,7 +411,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // 옛 파일은 이제 아무도 안 씁니다. 안 지우면 바꿀 때마다 쌓입니다.
     // 실패해도 사용자에게 알리지 않습니다 — 사진은 이미 바뀌었습니다.
     await removeUploadedImage(AVATAR_BUCKET, previous).catch((caught) => {
-      console.warn('옛 프로필 사진을 지우지 못했어요', caught);
+      reportNote('옛 프로필 사진을 지우지 못했어요', caught);
     });
   },
 
@@ -428,7 +432,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ profile: data });
 
     await removeUploadedImage(AVATAR_BUCKET, previous).catch((caught) => {
-      console.warn('프로필 사진 파일을 지우지 못했어요', caught);
+      reportNote('프로필 사진 파일을 지우지 못했어요', caught);
     });
   },
 }));
@@ -447,7 +451,7 @@ async function recordTermsConsent(userId: string) {
 
   if (error) {
     // 다음 실행에서 다시 시도한다. 로그인을 막을 일은 아니다.
-    console.warn('약관 동의 기록을 남기지 못했어요', error.code, error.message);
+    reportError('약관 동의 기록을 남기지 못했어요', error);
     return;
   }
   pendingConsent = false;
@@ -459,7 +463,6 @@ function requireConfigured() {
   }
 }
 
-/** Supabase 가 주는 영어 메시지를 상황에 맞는 한국어로 바꿔 준다. */
 /**
  * 애플이 준 이름을 프로필에 심는다.
  *
@@ -503,13 +506,24 @@ async function adoptAppleName(
     .single();
 
   if (error) {
-    console.warn('Apple 이름을 프로필에 넣지 못했어요', error.code, error.message);
+    reportError('Apple 이름을 프로필에 넣지 못했어요', error);
     return null;
   }
   return data;
 }
 
-function describeAuthError(message: string, provider = 'Kakao'): string {
+/**
+ * Supabase 가 주는 영어 메시지를 사용자용 한국어로 바꾼다.
+ *
+ * **설정이 틀려서 나는 오류는 사용자가 할 수 있는 일이 없다.** 예전에는 여기서
+ * "Supabase 대시보드에서 …" 를 그대로 돌려줘서, 실사용자에게 대시보드를 열라고
+ * 말하고 있었다. 운영자용 단서는 reportError 로 내리고(릴리스에서는 Sentry 로 간다)
+ * 화면에는 사용자가 실제로 할 수 있는 말만 남긴다.
+ */
+// provider 는 **사용자에게 보이는 이름**이다. 화면이 「카카오」라고 부르므로
+// (KakaoLoginButton 의 accessibilityLabel) 여기서도 같은 말을 쓴다.
+// Apple 은 애플 버튼이 「Apple로 계속하기」라고 적으므로 그대로 둔다.
+function describeAuthError(message: string, provider = '카카오'): string {
   if (/Invalid login credentials/i.test(message)) {
     return '이메일이나 비밀번호가 맞지 않아요.';
   }
@@ -517,7 +531,7 @@ function describeAuthError(message: string, provider = 'Kakao'): string {
     return '이미 가입된 이메일이에요. 로그인해 주세요.';
   }
   if (/Email not confirmed/i.test(message)) {
-    return '메일 확인이 필요한 계정이에요. Supabase 대시보드에서 Confirm email 을 꺼 주세요.';
+    return '메일 확인이 필요한 계정이에요. 가입할 때 받은 메일을 확인해 주세요.';
   }
   if (/Password should be at least/i.test(message)) {
     return '비밀번호는 6자 이상이어야 해요.';
@@ -529,13 +543,17 @@ function describeAuthError(message: string, provider = 'Kakao'): string {
     return '잠시 뒤에 다시 시도해 주세요. 요청이 너무 많았어요.';
   }
   if (/provider is not enabled|Unsupported provider/i.test(message)) {
-    return `${provider} 프로바이더가 아직 꺼져 있어요. Supabase 대시보드 → Authentication → Providers 에서 켜 주세요.`;
+    reportError(`[설정] ${provider} 프로바이더가 꺼져 있어요 — Authentication → Providers 에서 켜세요.`);
+    // 로그인 화면에 카카오·Apple·이메일 세 길이 있으므로 실제로 갈 곳이 있다.
+    return `지금은 ${provider} 로그인을 쓸 수 없어요. 다른 방법으로 로그인해 주세요.`;
   }
   if (/redirect|not allowed/i.test(message)) {
-    return '로그인 주소가 등록되지 않았어요. Supabase 의 Redirect URLs 를 확인해 주세요.';
+    reportError('[설정] 로그인 주소가 등록되지 않았어요 — URL Configuration → Redirect URLs 를 확인하세요.');
+    return '지금은 로그인할 수 없어요. 잠시 후 다시 시도해 주세요.';
   }
   if (/signups not allowed|Signups not allowed/i.test(message)) {
-    return '지금은 가입이 막혀 있어요. Supabase 의 Allow new users to sign up 을 켜 주세요.';
+    reportError('[설정] 가입이 막혀 있어요 — Authentication → Allow new users to sign up 을 켜세요.');
+    return '지금은 새로 가입할 수 없어요. 잠시 후 다시 시도해 주세요.';
   }
   return '로그인에 실패했어요. 잠시 후 다시 시도해 주세요.';
 }

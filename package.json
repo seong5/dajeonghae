@@ -7,6 +7,7 @@
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/datetimepicker": "9.1.0",
+    "@sentry/react-native": "8.27.0",
     "@supabase/supabase-js": "^2.109.0",
     "base64-arraybuffer": "^1.0.2",
     "date-fns": "^4.4.0",
@@ -54,7 +55,15 @@
     "typecheck": "tsc --noEmit",
     "db:reset": "supabase db reset",
     "db:push": "supabase db push",
-    "fn:serve": "supabase functions serve"
+    "fn:serve": "supabase functions serve",
+    "eas-build-on-success": "sentry-eas-build-on-success"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "install": {
+      "exclude": [
+        "@sentry/react-native"
+      ]
+    }
+  }
 }

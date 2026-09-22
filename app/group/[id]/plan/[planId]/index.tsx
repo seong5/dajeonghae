@@ -24,7 +24,7 @@ import {
 } from '@/features/moderation';
 import { MeetAtCard, PlanHeader, ResultBars, Toast, type ToastAction } from '@/features/plan';
 import { useRealtimePlan } from '@/hooks/useRealtimePlan';
-import { formatDateTime, toDate } from '@/lib/format';
+import { formatDateTime, isPastDeadline, isTodayOrTomorrow, toDate } from '@/lib/format';
 import { kakaoDirectionsUrl } from '@/lib/kakao';
 import { useAuthStore } from '@/stores/authStore';
 import { useGroupStore } from '@/stores/groupStore';
@@ -35,7 +35,7 @@ import type { DecisionPlan, VoteValue } from '@/types/database';
 /** 남은 시간 문구를 살아 있게 하는 간격 */
 const TICK_MS = 30_000;
 
-/** 토스트가 떠 있는 시간. CopyAddressPill 의 되돌림과 맞춘다. */
+/** 토스트가 떠 있는 시간. CopyPill 의 되돌림과 맞춘다. */
 const TOAST_MS = 1500;
 
 /** 「되돌리기」가 붙은 토스트는 더 오래 둔다 — 1.5초로는 읽고 손을 옮길 수 없다. */
@@ -225,6 +225,13 @@ export default function PlanDetailScreen() {
   const { plan, options } = detail;
   const isOpen = plan.status === 'open';
   const isResolved = plan.status === 'resolved';
+
+  // 「지금 손댈 수 있는가」는 status 만으로 정해지지 않는다. 확정은 매분 도는 cron 이
+  // 찍으므로 **마감 시각이 지나고도 status 가 open 인 구간이 1분쯤 있고**, 그때 투표나
+  // 후보 등록을 보내면 서버(RLS)가 막는다. 누를 수 있게 두면 눌러 보고 실패하는 셈이라,
+  // 머리가 「곧 결과가 나와요」로 넘어가는 것과 **같은 판정(isPastDeadline)** 으로
+  // 함께 닫는다. 30초마다 다시 그리므로(TICK_MS) 마감이 지나면 저절로 넘어간다.
+  const canVote = isOpen && !isPastDeadline(plan.closes_at);
   const isOwner = group?.role === 'owner';
   const winner = options.find((option) => option.id === plan.confirmed_option_id) ?? null;
 
@@ -240,6 +247,11 @@ export default function PlanDetailScreen() {
   // confirm_plan_option 과 같은 규칙 — datetime 은 이긴 후보의 시각이 곧 약속 시각이다.
   const meetAt = plan.kind === 'datetime' ? (winner?.starts_at ?? plan.meet_at) : plan.meet_at;
   const directionsUrl = winner ? kakaoDirectionsUrl(winner) : null;
+
+  // 코랄(primary)은 이 화면에 하나뿐이어야 한다 — 그래야 다음에 할 일이 하나로 읽힌다.
+  // 다만 그 하나가 늘 「공유하기」일 이유는 없다. 공유는 정해진 직후에 할 일이고,
+  // 만나는 날이 되면 할 일은 길을 찾는 것이다. 그날이 오면 둘의 색을 맞바꾼다.
+  const goingToday = meetAt !== null && directionsUrl !== null && isTodayOrTomorrow(meetAt);
 
   const shareResult = () => {
     if (!winner) return;
@@ -313,7 +325,7 @@ export default function PlanDetailScreen() {
       }
     }
 
-    if (isOpen && (mine || canManage)) {
+    if (canVote && (mine || canManage)) {
       optionActions.push({
         label: '후보 지우기',
         icon: 'trash-outline',
@@ -469,7 +481,7 @@ export default function PlanDetailScreen() {
                     <ActionTile
                       icon="location-outline"
                       label="길찾기"
-                      tone="accent"
+                      tone={goingToday ? 'brand' : 'accent'}
                       // 브라우저가 안 열려도 앱이 죽으면 안 된다.
                       onPress={() =>
                         void WebBrowser.openBrowserAsync(directionsUrl).catch(() => undefined)
@@ -479,7 +491,7 @@ export default function PlanDetailScreen() {
                   <ActionTile
                     icon="share-outline"
                     label="공유하기"
-                    tone="brand"
+                    tone={goingToday ? 'accent' : 'brand'}
                     onPress={shareResult}
                   />
                 </View>
@@ -494,9 +506,9 @@ export default function PlanDetailScreen() {
           ) : options.length === 0 ? (
             // 왜 후보가 없는 상태인지는 머리가 이미 말해 주므로 여기선 담백하게.
             <EmptyState
-              emoji={isOpen ? '🍽️' : '🌱'}
-              title={isOpen ? '아직 후보가 없어요' : '후보가 없었어요'}
-              description={isOpen ? '먼저 하나 올려 볼까요?' : undefined}
+              emoji={canVote ? '🍽️' : '🌱'}
+              title={canVote ? '아직 후보가 없어요' : '후보가 없었어요'}
+              description={canVote ? '먼저 하나 올려 볼까요?' : undefined}
             />
           ) : (
             <View className={`gap-3 ${plan.status === 'cancelled' ? 'opacity-45' : ''}`}>
@@ -514,7 +526,7 @@ export default function PlanDetailScreen() {
                   <OptionCard
                     key={option.id}
                     option={option}
-                    variant={isOpen ? 'vote' : 'readonly'}
+                    variant={canVote ? 'vote' : 'readonly'}
                     tied={tiedIds.has(option.id)}
                     blocked={isBlocked(option.created_by)}
                     onVote={(value) => void handleVote(option.id, value)}
@@ -522,7 +534,7 @@ export default function PlanDetailScreen() {
                     // 마감된 정하기에 올린 내 후보가 그렇다.
                     onMenu={
                       option.created_by !== myId ||
-                      (isOpen && (option.created_by === myId || canManage))
+                      (canVote && (option.created_by === myId || canManage))
                         ? () => setOptionMenu(option)
                         : undefined
                     }
@@ -545,7 +557,7 @@ export default function PlanDetailScreen() {
         </ScrollView>
       </View>
 
-      {isOpen ? (
+      {canVote ? (
         <View className="absolute left-5 right-5" style={{ bottom: bottomBar }}>
           <Button
             label="후보 올리기"
@@ -601,7 +613,7 @@ export default function PlanDetailScreen() {
           message={toast.message}
           action={toast.action}
           // 되돌리기가 붙은 토스트는 버튼을 감추고 그 자리에 선다.
-          raised={isOpen || pickMode || (isCancelled && canManage && !toast.action)}
+          raised={canVote || pickMode || (isCancelled && canManage && !toast.action)}
         />
       ) : null}
 
@@ -627,8 +639,11 @@ export default function PlanDetailScreen() {
 /**
  * 확정 화면의 큰 액션 두 개.
  *
- * 공유만 코랄(primary)입니다 — 이 화면에서 유일한 코랄 면이라 다음에 할 일이 하나로 읽힙니다.
- * 길찾기는 민트로, 확정을 나타내는 색 안에 머무릅니다.
+ * **둘 중 하나만 코랄(primary)입니다** — 이 화면에서 유일한 코랄 면이라 다음에 할 일이
+ * 하나로 읽힙니다. 나머지 하나는 민트로, 확정을 나타내는 색 안에 머무릅니다.
+ *
+ * 어느 쪽이 코랄인지는 **날짜가 정합니다**(호출부의 `goingToday`). 정해진 직후에는
+ * 알리는 것이 할 일이라 공유가 코랄이고, 만나는 날이 오면 길찾기로 넘어갑니다.
  */
 function ActionTile({
   icon,

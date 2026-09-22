@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import { activeFixtures } from '@/lib/fixtures';
 import { toDate } from '@/lib/format';
+import { reportError } from '@/lib/report';
 import { supabase } from '@/lib/supabase';
 import type {
   DecisionPlan,
@@ -215,7 +216,7 @@ export const usePlanStore = create<PlanState>((set, get) => ({
 
     if (error) {
       // 홈의 한 섹션일 뿐이라 던지지 않는다.
-      console.warn('할 일을 불러오지 못했어요', error.code, error.message, error.hint);
+      reportError('할 일을 불러오지 못했어요', error);
       return;
     }
 
@@ -397,13 +398,11 @@ export const usePlanStore = create<PlanState>((set, get) => ({
       // 세션이 막 복원된 직후에 조회가 나가고, 그때 나는 실패는 코드로만 갈린다 —
       // PGRST116(권한 없음/0행) · PGRST303(시계 어긋남) · 42501(정책). 다른 스토어와 같은 형식.
       if (planResult.error) {
-        const { code, message, hint } = planResult.error;
-        console.warn('정하기를 불러오지 못했어요', code, message, hint);
+        reportError('정하기를 불러오지 못했어요', planResult.error);
         throw new Error('정하기를 불러오지 못했어요');
       }
       if (optionsResult.error) {
-        const { code, message, hint } = optionsResult.error;
-        console.warn('후보를 불러오지 못했어요', code, message, hint);
+        reportError('후보를 불러오지 못했어요', optionsResult.error);
         throw new Error('후보를 불러오지 못했어요');
       }
 
@@ -561,7 +560,7 @@ async function fetchProgress(plans: { id: string; status: string }[]) {
     .in('plan_id', openIds);
 
   if (error) {
-    console.warn('정하기 진행 상황을 불러오지 못했어요', error.code, error.message, error.hint);
+    reportError('정하기 진행 상황을 불러오지 못했어요', error);
     return byPlan;
   }
 

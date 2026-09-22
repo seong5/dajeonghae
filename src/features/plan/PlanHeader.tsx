@@ -5,7 +5,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CopyPill } from '@/components/CopyPill';
 import { assertNever } from '@/lib/exhaustive';
-import { formatDateTime, formatTimeLeftSentence, isClosingSoon } from '@/lib/format';
+import {
+  formatDateTime,
+  formatTimeLeftSentence,
+  isClosingSoon,
+  isPastDeadline,
+} from '@/lib/format';
 import type { PlanOptionWithStats } from '@/stores/planStore';
 import type { DecisionPlan } from '@/types/database';
 
@@ -195,13 +200,29 @@ function describeHeader(
 ): HeaderSpec {
   switch (plan.status) {
     case 'open': {
+      const meetAtLine = plan.meet_at ? `${formatDateTime(plan.meet_at)}에 만나요` : null;
+
+      // 마감은 지났는데 status 가 아직 open — 매분 도는 cron 이 확정을 찍기 전의
+      // 1분쯤이다. 여기서 평상시 문구로 두면 「고르는 중」과 「마감됐어요」가 한
+      // 화면에 같이 서고, 화면은 투표를 받는데 서버는 막는 상태가 된다.
+      if (isPastDeadline(plan.closes_at)) {
+        return {
+          tone: 'brand',
+          statusIcon: 'hourglass-outline',
+          status: '마감됐어요',
+          headline: '곧 결과가 나와요',
+          sub: meetAtLine,
+          big: false,
+        };
+      }
+
       const soon = isClosingSoon(plan.closes_at);
       return {
         tone: 'brand',
         statusIcon: soon ? 'alert-circle-outline' : 'time-outline',
         status: soon ? '곧 마감돼요' : '고르는 중',
         headline: formatTimeLeftSentence(plan.closes_at),
-        sub: plan.meet_at ? `${formatDateTime(plan.meet_at)}에 만나요` : null,
+        sub: meetAtLine,
         big: false,
       };
     }

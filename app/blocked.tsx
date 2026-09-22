@@ -67,8 +67,11 @@ export default function BlockedScreen() {
     );
   }
 
+  // className="gap-3 p-4" 가 여기 있었지만 Screen 의 scroll 가지가 그걸 무시해서
+  // 한 번도 먹은 적이 없다. 이제 먹으므로 뺀다 — 두면 지금 보이는 여백(px-5)이 p-4 로
+  // 바뀐다. 좁히고 싶어지면 그때 다시 넣으면 된다.
   return (
-    <Screen scroll edges={['left', 'right']} className="gap-3 p-4">
+    <Screen scroll edges={['left', 'right']}>
       <Text className="text-[13px] leading-5 text-ink-muted">
         차단한 분이 올린 후보와 이름은 회원님께만 가려져요. 투표 결과는 그대로예요.
       </Text>

@@ -1,6 +1,7 @@
 import { decode } from 'base64-arraybuffer';
 import * as Crypto from 'expo-crypto';
 
+import { reportError } from '@/lib/report';
 import { supabase } from '@/lib/supabase';
 
 // ============================================================
@@ -46,7 +47,7 @@ export async function uploadPublicImage(
     .upload(path, decode(base64), { contentType: 'image/jpeg' });
 
   if (error) {
-    console.warn('사진을 올리지 못했어요', bucket, error.message);
+    reportError(`사진을 올리지 못했어요 (${bucket})`, error);
     throw new Error('사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
 

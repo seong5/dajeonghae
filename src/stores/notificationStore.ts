@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import { activeFixtures } from '@/lib/fixtures';
+import { reportError } from '@/lib/report';
 import { supabase } from '@/lib/supabase';
 import type { Json, NotificationKind } from '@/types/database';
 
@@ -70,7 +71,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
 
       if (error) {
         // 원문을 안 남기면 콘솔에 한국어 한 줄만 남고 원인 흔적이 사라진다.
-        console.warn('알림을 불러오지 못했어요', error.code, error.message, error.hint);
+        reportError('알림을 불러오지 못했어요', error);
         throw new Error('알림을 불러오지 못했어요');
       }
 

@@ -277,8 +277,20 @@ eas env:exec production "node -e 'console.log(process.env.EXPO_PUBLIC_SUPABASE_U
 | 사용자 콘텐츠 — 기타 | ✅ | 모임 · 정하기 · 후보 · 일정 · **신고 내용(사유 · 설명 · 게시물 사본) · 차단 목록** |
 | 식별자 — 기기 ID | ✅ | Expo 푸시 토큰 (`push_tokens`) |
 | **위치** | ❌ | `package.json` 에 `expo-location` 없음. 좌표는 카카오로 **전송되지 않습니다** |
-| **광고 식별자 · 분석** | ❌ | 분석 SDK 없음 |
+| **광고 식별자 · 분석(Analytics)** | ❌ | 광고 SDK 도, 이용자 행동을 재는 분석 SDK 도 없음 |
+| 진단 — 충돌 데이터 | ✅ | Sentry. **「신원과 연결 안 됨」 · 추적 아님** |
+| 진단 — 성능 데이터 | ✅ | Sentry. **「신원과 연결 안 됨」 · 추적 아님** |
+| 진단 — 기타 진단 데이터 | ✅ | Sentry — 앱/OS 버전 · 기기 모델 · 화면 기록(글자·이미지 전면 마스킹). **「신원과 연결 안 됨」 · 추적 아님** |
 | 추적(App Tracking Transparency) | ❌ | 제3자와 연결하지 않으므로 ATT 프롬프트 불필요 |
+
+> **진단 세 행을 「신원과 연결 안 됨」으로 채울 수 있는 근거**는 `Sentry.init` 의
+> `sendDefaultPii: false` 와 **`Sentry.setUser` 를 부르는 곳이 없다는 것** 둘뿐입니다.
+> 어느 하나라도 바뀌면 라벨을 **「신원과 연결됨」으로 고쳐야 합니다**
+> (`docs/legal/README.md` 대조표 · `docs/legal/privacy.md` 1-4).
+>
+> ⛔ **앞 라운드에 "no analytics SDKs, and no tracking" 이라고 답한 이력이 있습니다.**
+> 진단 행을 켜면서 `docs/appstore-review-reply.md` 를 정정하지 않으면 **같은 심사자 큐에서
+> 앞뒤가 안 맞습니다.** (정정 완료 — 3장 5·6절)
 
 - [ ] **계정 삭제 — 「지원함」으로 표시합니다.** 「마이」 탭의 회원 탈퇴가 있습니다
       (`20260818071220_delete_account.sql` · `authStore.deleteAccount`). 2022년부터 계정을
