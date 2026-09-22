@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
 import { env } from '@/lib/env';
+import { reportError } from '@/lib/report';
 import { supabase } from '@/lib/supabase';
 
 // ============================================================
@@ -96,7 +97,7 @@ async function registerPushToken(): Promise<void> {
     p_platform: platform,
   });
 
-  if (error) console.warn('푸시 토큰을 저장하지 못했어요', error.code, error.message);
+  if (error) reportError('푸시 토큰을 저장하지 못했어요', error);
 }
 
 /**
@@ -119,7 +120,7 @@ export async function unregisterPushToken(): Promise<void> {
   const token = await Notifications.getExpoPushTokenAsync({ projectId });
   const { error } = await supabase.from('push_tokens').delete().eq('token', token.data);
 
-  if (error) console.warn('푸시 토큰을 지우지 못했어요', error.code, error.message);
+  if (error) reportError('푸시 토큰을 지우지 못했어요', error);
 }
 
 /** 로그인한 뒤에 호출. 조건이 안 되면 아무것도 하지 않는다. */
@@ -128,8 +129,6 @@ export function usePushRegistration(enabled: boolean) {
     if (!enabled || !env.isConfigured) return;
     if (!describePushAvailability().available) return;
 
-    registerPushToken().catch((error) => {
-      console.warn('푸시 등록 실패', error);
-    });
+    registerPushToken().catch((error) => reportError('푸시 등록 실패', error));
   }, [enabled]);
 }

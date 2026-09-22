@@ -72,7 +72,7 @@ export default function HomeScreen() {
       await fetchGroups();
       setLoadFailed(false);
     } catch {
-      // 원인은 스토어가 이미 console.warn 으로 남겼다. 여기서는 화면만 바꾼다.
+      // 원인은 스토어가 이미 reportError 로 남겼다. 여기서는 화면만 바꾼다.
       setLoadFailed(true);
     }
   }, [fetchGroups]);

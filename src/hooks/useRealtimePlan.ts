@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 
 import { env } from '@/lib/env';
+import { reportError } from '@/lib/report';
 import { supabase } from '@/lib/supabase';
 import { usePlanStore } from '@/stores/planStore';
 
@@ -71,7 +72,7 @@ export function useRealtimePlan(planId: string | undefined) {
       // 남지 않는 것이 가장 잡기 어려운 실패였습니다 (TROUBLESHOOTING.md 사례 1).
       .subscribe((status, error) => {
         if (status === 'SUBSCRIBED' || status === 'CLOSED') return;
-        console.warn(`실시간 구독이 열리지 않았어요 (plan ${planId})`, status, error?.message);
+        reportError('실시간 구독이 열리지 않았어요', { code: status, message: error?.message });
       });
 
     return () => {

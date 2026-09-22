@@ -1,6 +1,7 @@
 import '../global.css';
 
 import { Archivo_700Bold } from '@expo-google-fonts/archivo/700Bold';
+import * as Sentry from '@sentry/react-native';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -14,8 +15,42 @@ import { useModeration } from '@/hooks/useModeration';
 import { useNotificationRouting } from '@/hooks/useNotificationRouting';
 import { usePushRegistration } from '@/hooks/usePushRegistration';
 import { env } from '@/lib/env';
+import { scrubBreadcrumb, scrubEvent } from '@/lib/report';
 import { useAuthStore } from '@/stores/authStore';
 import { useOnboardingStore } from '@/stores/onboardingStore';
+
+// 모듈 최상위에서 — 아래 isConfigured 분기보다 먼저여야 SetupNeeded 경로도 계측된다.
+// 수집 범위는 처리방침 1-4 에 공개한 약속이라, 바꾸면 docs/legal/README.md 의 연동 규칙대로
+// 문서도 같이 고친다 (docs/sentry.md 5장).
+Sentry.init({
+  // DSN 은 EAS 의 production 환경에만 있다 — 개발·preview·로컬 빌드는 여기서 꺼진다.
+  // !__DEV__ 는 누가 .env 에 DSN 을 넣었을 때의 이중 안전장치.
+  dsn: env.sentryDsn ?? undefined,
+  enabled: !!env.sentryDsn && !__DEV__,
+  environment: 'production',
+
+  // 이용자 식별자를 붙이지 않기로 했다. IP·쿠키·기기명도 함께 꺼진다.
+  sendDefaultPii: false,
+
+  // 무료 한도: 스팬 5M/월. 사용자 22명 규모라 1.0 이어도 한참 남는다.
+  tracesSampleRate: 1.0,
+  enableLogs: true,
+
+  // 리플레이만 50건/월이라 조인다. 정상 세션은 안 찍고 에러 때만 남긴다.
+  replaysSessionSampleRate: 0,
+  replaysOnErrorSampleRate: 1.0,
+
+  integrations: [
+    Sentry.expoRouterIntegration(), // reactNavigationIntegration 은 따로 넣지 않는다
+    // 닉네임·후보 이름·그룹 이름이 화면에 그대로 있어서 전부 가린다.
+    Sentry.mobileReplayIntegration({ maskAllText: true, maskAllImages: true }),
+  ],
+
+  // UUID 와 hint 를 보내기 직전에 한 번 더 지운다 (src/lib/report.ts).
+  beforeSend: scrubEvent,
+  beforeSendTransaction: scrubEvent,
+  beforeBreadcrumb: scrubBreadcrumb,
+});
 
 /** 모든 화면이 공유하는 헤더 모양 */
 const headerStyle = {
@@ -29,7 +64,9 @@ const headerStyle = {
   contentStyle: { backgroundColor: '#FFF9F6' },
 };
 
-export default function RootLayout() {
+export default Sentry.wrap(RootLayout);
+
+function RootLayout() {
   const status = useAuthStore((state) => state.status);
   const initialize = useAuthStore((state) => state.initialize);
 

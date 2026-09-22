@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import { activeFixtures } from '@/lib/fixtures';
 import { GROUP_IMAGE_BUCKET, removeUploadedImage, uploadPublicImage } from '@/lib/imageUpload';
+import { reportError, reportNote } from '@/lib/report';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/stores/authStore';
 import type { Group, GroupRole, Profile } from '@/types/database';
@@ -133,7 +134,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       if (error) {
         // 원문을 안 남기면 콘솔에 한국어 한 줄만 남고 원인 흔적이 사라진다.
         // hint 는 권한 계열(42501)에서 고칠 SQL 을 그대로 알려 준다.
-        console.warn('그룹을 불러오지 못했어요', error.code, error.message, error.hint);
+        reportError('그룹을 불러오지 못했어요', error);
         throw new Error('그룹을 불러오지 못했어요');
       }
 
@@ -198,7 +199,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     const { data, error } = await supabase.rpc('my_group_quota');
     if (error) {
       // 개수를 못 읽는다고 그룹 만들기를 막을 이유는 없다. 안내 한 줄이 빠질 뿐이다.
-      console.warn('만든 그룹 수를 읽지 못했어요', error.code, error.message);
+      reportError('만든 그룹 수를 읽지 못했어요', error);
       return;
     }
 
@@ -351,7 +352,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     // 옛 파일은 이제 아무도 안 씁니다. 안 지우면 바꿀 때마다 쌓이고, 공개 버킷이라
     // 옛 URL 도 계속 열려 있습니다. 실패해도 알리지 않습니다 — 사진은 이미 바뀌었습니다.
     await removeUploadedImage(GROUP_IMAGE_BUCKET, previous).catch((caught) => {
-      console.warn('옛 그룹 사진을 지우지 못했어요', caught);
+      reportNote('옛 그룹 사진을 지우지 못했어요', caught);
     });
   },
 
@@ -374,7 +375,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     }));
 
     await removeUploadedImage(GROUP_IMAGE_BUCKET, previous).catch((caught) => {
-      console.warn('그룹 사진 파일을 지우지 못했어요', caught);
+      reportNote('그룹 사진 파일을 지우지 못했어요', caught);
     });
   },
 
@@ -405,7 +406,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     try {
       await get().rotateInviteCode(groupId);
     } catch (caught) {
-      console.warn('내보낸 뒤 초대코드를 새로 만들지 못했어요', caught);
+      reportNote('내보낸 뒤 초대코드를 새로 만들지 못했어요', caught);
     }
   },
 
@@ -444,7 +445,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     // 실패해도 삭제는 계속합니다 — 사진 한 장 때문에 막을 수는 없습니다.
     const image = get().getGroup(groupId)?.image_url ?? null;
     await removeUploadedImage(GROUP_IMAGE_BUCKET, image).catch((caught) => {
-      console.warn('그룹 사진을 지우지 못했어요', caught);
+      reportNote('그룹 사진을 지우지 못했어요', caught);
     });
 
     const { error } = await supabase.from('groups').delete().eq('id', groupId);

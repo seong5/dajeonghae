@@ -53,7 +53,7 @@ export default function CalendarScreen() {
       await fetchMonth(month);
       setLoadFailed(false);
     } catch {
-      // 원인은 eventStore 가 이미 console.warn 으로 남겼다.
+      // 원인은 eventStore 가 이미 reportError 로 남겼다.
       setLoadFailed(true);
     }
   }, [fetchMonth, month]);

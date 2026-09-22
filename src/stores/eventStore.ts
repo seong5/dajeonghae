@@ -2,6 +2,7 @@ import { endOfMonth, startOfMonth } from 'date-fns';
 import { create } from 'zustand';
 
 import { activeFixtures } from '@/lib/fixtures';
+import { reportError } from '@/lib/report';
 import { supabase } from '@/lib/supabase';
 import type { CalendarEvent } from '@/types/database';
 
@@ -95,7 +96,7 @@ export const useEventStore = create<EventState>((set) => ({
 
       if (error) {
         // 원문을 안 남기면 콘솔에 한국어 한 줄만 남고 원인 흔적이 사라진다.
-        console.warn('일정을 불러오지 못했어요', error.code, error.message, error.hint);
+        reportError('일정을 불러오지 못했어요', error);
         throw new Error('일정을 불러오지 못했어요');
       }
 
@@ -138,7 +139,7 @@ export const useEventStore = create<EventState>((set) => ({
 
     if (error) {
       // 홈의 한 카드일 뿐이라 던지지 않는다. 화면 전체를 비울 이유가 없다.
-      console.warn('다가오는 약속을 불러오지 못했어요', error.code, error.message, error.hint);
+      reportError('다가오는 약속을 불러오지 못했어요', error);
       return;
     }
 
@@ -201,7 +202,7 @@ export const useEventStore = create<EventState>((set) => ({
     });
 
     if (error) {
-      console.warn('겹치는 일정을 확인하지 못했어요', error.message);
+      reportError('겹치는 일정을 확인하지 못했어요', error);
       return [];
     }
     return data ?? [];
@@ -215,7 +216,7 @@ export const useEventStore = create<EventState>((set) => ({
     });
 
     if (error) {
-      console.warn('겹치는 멤버 수를 확인하지 못했어요', error.message);
+      reportError('겹치는 멤버 수를 확인하지 못했어요', error);
       return 0;
     }
     return data ?? 0;

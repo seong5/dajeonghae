@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import { activeFixtures } from '@/lib/fixtures';
+import { reportError } from '@/lib/report';
 import { supabase } from '@/lib/supabase';
 import type { ReportReason, ReportTargetType } from '@/types/database';
 
@@ -82,10 +83,10 @@ export const useModerationStore = create<ModerationState>((set, get) => ({
     ]);
 
     if (blocks.error) {
-      console.warn('차단 목록을 읽지 못했어요', blocks.error.code, blocks.error.message);
+      reportError('차단 목록을 읽지 못했어요', blocks.error);
     }
     if (reports.error) {
-      console.warn('신고 목록을 읽지 못했어요', reports.error.code, reports.error.message);
+      reportError('신고 목록을 읽지 못했어요', reports.error);
     }
 
     const blocked: BlockedProfile[] = (blocks.data ?? []).map((row) => ({
