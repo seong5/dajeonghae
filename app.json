@@ -73,6 +73,14 @@
           "resizeMode": "contain",
           "backgroundColor": "#FFF4F1"
         }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "organization": "seongoh",
+          "project": "dajeonghae"
+        }
       ]
     ],
     "experiments": {
