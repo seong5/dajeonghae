@@ -604,7 +604,7 @@ $ sqlite3 ~/Library/Developer/CoreSimulator/Devices/85D057B9-…/data/Library/Ac
 local              | com.apple.account.iTunesStore
                    | com.apple.account.HolidayCalendar
 local              | com.apple.account.iTunesStore.sandbox
-greenbi0852@naver.com | com.apple.account.IdentityServices
+<Apple ID 이메일> | com.apple.account.IdentityServices
 ```
 
 **`com.apple.account.AppleAccount`(iCloud) 도 `com.apple.account.AppleID` 도 없습니다.**
