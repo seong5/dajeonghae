@@ -7,38 +7,35 @@
 
 ---
 
-## 0. 지금 제출하면 반려되는 것
+## 0. 제출 전에 확인할 것
 
 절차보다 이게 먼저입니다. **아래가 남아 있는 한 빌드를 올려도 심사에서 돌아옵니다.**
 
-> **2026-09-02 — 첫 제출이 「지침 2.1 Information Needed」로 반려됐습니다.**
-> 앱에 문제가 발견된 것이 아니라, 심사 이력이 적은 신규 개발자 계정이라 애플이 자료를
-> 더 요구한 것입니다. **답변 원고와 보내는 곳은 `docs/appstore-review-reply.md`** 에 있습니다.
-> 처음에는 새 빌드 없이 답장만으로 되는 건이었으나, 아래 「지침 1.2 대응」을 구현하면서
-> **그 기능이 새 빌드에만 있게 됐습니다.** 이제는 빌드를 올려 1.0 에 붙여 **재제출**하고,
-> 해결 센터 답장은 그것과 **함께** 보냅니다.
-> 요구 목록에 **"user-generated content, including the required content reporting and
-> blocking mechanisms"** 가 들어 있어서, 답변만 보내면 다음 라운드에 **지침 1.2** 로
-> 다시 반려될 상황이었습니다. 그래서 아래 「지침 1.2 대응」을 먼저 구현했습니다.
+> **지금 어느 라운드에 있고 무엇이 남았는지는 `PROGRESS.md` 한 곳에 있습니다.**
+> 이 장에는 **다음 제출에도 그대로 적용되는 것** — 지난 라운드에서 치르고 배운 것 — 만 둡니다.
 
 | ⛔ | 무엇 | 근거 | 심사 지침 |
 | --- | --- | --- | --- |
-| 1 | **신고·차단이 담긴 새 빌드를 아직 안 올렸습니다.** DB 는 준비됐지만 TestFlight 빌드가 `b15001c` 이전입니다 | `eas.json` 의 `production` 프로필 | 1.2 |
-| 2 | **Supabase Redirect URLs 에 `exp://**` 가 남아 있습니다.** Expo Go 개발용 | `README.md` 「3-1. 카카오 로그인」 | — (보안) |
+| 1 | **Supabase Redirect URLs 에 `exp://**` 가 남아 있습니다.** Expo Go 개발용 | `README.md` 「3-1. 카카오 로그인」 | — (보안) |
 
-**⛔1 을 두고 심사 답장을 보내지 마세요.** 답장은 그 자체로 심사를 다시 큐에 넣고
-심사자가 즉시 앱을 엽니다. 지금 TestFlight 에 있는 빌드에는 신고·차단 화면이 **아예
-없어서**, 답변이 약속한 경로를 심사자가 찾지 못합니다.
+### 1.0 라운드에서 배운 것 (2026-09-02)
 
-순서: **새 빌드 → 실기기에서 신고·차단·동의 체크박스를 실제로 눌러 확인 → 그 다음에
-심사 답장** (`docs/appstore-review-reply.md`).
+> **첫 제출이 「지침 2.1 Information Needed」로 반려됐습니다.** 앱에 문제가 발견된 것이
+> 아니라, 심사 이력이 적은 신규 개발자 계정이라 애플이 자료를 더 요구한 것입니다.
+> 요구 목록에 **"user-generated content, including the required content reporting and
+> blocking mechanisms"** 가 들어 있어서, 답변만 보내면 다음 라운드에 **지침 1.2** 로
+> 다시 반려될 상황이었습니다. 그래서 아래 「지침 1.2 대응」을 먼저 구현하고(`b15001c`),
+> 그 빌드로 재제출해 **1.0 이 승인·출시됐습니다.**
+> 답변 원고와 보내는 곳은 `docs/appstore-review-reply.md`.
 
-### ✅ 지침 1.2 (User-Generated Content) 대응 (2026-09-02)
+**가져갈 것 하나 — 답장보다 빌드가 먼저입니다.** 해결 센터 답장은 그 자체로 심사를 다시
+큐에 넣고 심사자가 **즉시 앱을 엽니다.** 답변이 약속한 화면이 **그때 TestFlight 에 올라가
+있는 빌드에** 없으면 그대로 다시 반려됩니다. 순서는 항상
+**새 빌드 → 실기기에서 직접 눌러 확인 → 그 다음에 답장** 입니다.
+
+### ✅ 지침 1.2 (User-Generated Content) 대응
 
 애플이 UGC 앱에 요구하는 다섯 가지입니다. **심사 답변과 영상에서 이 경로를 그대로 보여 주세요.**
-
-> ⚠️ **서버는 준비됐지만 TestFlight 빌드에는 아직 없습니다**(⛔1). 시연 영상은 새 빌드를
-> 올린 뒤에 찍으세요.
 
 | 요건 | 어디에 있나 | 화면 경로 |
 | --- | --- | --- |
@@ -58,46 +55,27 @@
 **Ban user**(`ban_duration`)로 하며, 이 앱은 RLS 가 전부 `to authenticated` 라 정지 즉시
 아무것도 할 수 없게 됩니다.
 
-### ✅ 해결된 것 (2026-09-02)
+### 다음 라운드에도 유효한 판단들
 
-**신고·차단 마이그레이션 4개를 원격에 반영했습니다** (`supabase db push`, 07:0x).
-`20260902060000` ~ `060300` 이 원격 `schema_migrations` 에 올라갔고, 찍어서 확인했습니다 —
-`reports` · `blocked_users` 생성(**RLS on, 정책 4개**), `profiles.terms_agreed_at` ·
-`terms_version` 추가, `submit_report()` · `reject_banned_words()` 등록,
-금칙어 31개, 금칙어 트리거 **5개**(후보 · 정하기 · 일정 · 모임 · 닉네임 — 1.2 표의
-「필터링」 행이 약속하는 다섯 곳과 일치). `tsc --noEmit` 통과.
+**보안 advisor 의 경고 두 개는 의도한 것입니다.** 제출 전 `get_advisors(security)` 를 볼 때마다
+다시 판단하지 않도록 근거를 적어 둡니다.
 
-`get_advisors(security)` 에 새로 생긴 문제는 없습니다. `submit_report` 이 「로그인 사용자가
-부를 수 있는 SECURITY DEFINER」 로 뜨지만 **의도한 것**입니다 — `reports` 에 INSERT 정책을
-두지 않고 이 함수 하나만 쓰기 경로로 열어 둔 구조라, 이미 있는 다른 RPC 18개와 같은 성격입니다.
-`private.banned_words` 의 「RLS 켜졌는데 정책 없음」(INFO)도 의도한 것입니다 —
-`private` 스키마는 앱에 노출되지 않습니다.
+- `submit_report` 이 「로그인 사용자가 부를 수 있는 SECURITY DEFINER」 로 뜹니다 —
+  `reports` 에 INSERT 정책을 두지 않고 **이 함수 하나만 쓰기 경로로 열어 둔** 구조라,
+  이미 있는 다른 RPC 18개와 같은 성격입니다.
+- `private.banned_words` 의 「RLS 켜졌는데 정책 없음」(INFO) — `private` 스키마는
+  앱에 노출되지 않습니다.
 
-무관한 것 하나: **Auth 의 「유출된 비밀번호 차단」이 꺼져 있습니다.** 이메일+비밀번호
-가입을 받으므로 켜 두는 편이 낫습니다(대시보드 Authentication → Policies). 심사와는 무관합니다.
+**아직 안 켠 것 하나: Auth 의 「유출된 비밀번호 차단」.** 이메일+비밀번호 가입을 받으므로
+켜 두는 편이 낫습니다(대시보드 Authentication → Policies). 심사와는 무관합니다.
 
+**로그인 두 개가 다 살아 있어 지침 4.8(카카오를 제공하면 Sign in with Apple 도 함께)
+요건은 충족**입니다. Apple 로그인이 처음에 실패했던 건 설정이 아니라 **애플 인증 서버 전파**
+지연이었습니다 — 같은 증상을 다시 만나면 설정을 뒤집기 전에 `TROUBLESHOOTING.md` 를 보세요.
 
-⛔ 로 적혀 있던 두 개는 실제 서버 상태를 찍어 보니 이미 해결돼 있었습니다.
-**여기 근거를 남겨 두는 이유는, 낡은 ⛔ 때문에 멀쩡한 것을 다시 고치려 들었기 때문입니다.**
-
-| 무엇 | 확인한 근거 |
-| --- | --- |
-| 장소 검색 502 | **해결.** `KAKAO_REST_API_KEY` 시크릿이 들어갔습니다. `function_edge_logs` 에 `kakao-search`(`942db943…`) **200** 기록(마지막 `2026-09-02 06:54:51Z`), TestFlight 에서 후보 등록 → 장소 검색이 실제로 됩니다 |
-| 푸시 미발송 | **해결.** `dispatch-notifications` 배포됨 · `private.runtime_config` 2행 · cron 3개(`dajeonghae_resolve_due_plans` · `_closing_soon` · `_dispatch_push`) 등록 · `notification_queue` 42건 중 **8건 발송**(마지막 `closing_soon` `2026-09-02 06:56:01Z`). **TestFlight 실기기에서 수신까지 확인했습니다** |
-
-`new_option` 만 8건 쌓인 채 발송 0건입니다. 등록된 푸시 토큰이 1개뿐이라(프로필 5명)
-**수신자에게 토큰이 없어서**일 가능성이 큽니다 — 단정하지 말고 새 빌드 테스트 때 함께 보세요.
-
-### ✅ 해결된 것 (2026-08-31)
-
-| 무엇 | 결과 |
-| --- | --- |
-| Apple 로그인 실패 | **해결.** 원인은 애플 인증 서버 전파 — 설정은 처음부터 맞았고, 하루 뒤 그대로 성공(`auth.identities` apple 행 `2026-08-29 05:39:40+00`). 경위는 `TROUBLESHOOTING.md` |
-| 카카오 로그인 미연동 | **해결.** `/auth/v1/callback` → `grant_type=pkce` → 세션 발급까지 `edge_logs` 로 확인 |
-| 진단용 에러 코드 노출 | **되돌림.** `authStore.signInWithApple` 의 세 곳을 한국어 문구와 `describeAuthError(…, 'Apple')` 로 |
-
-로그인 두 개가 다 살아났으므로 **지침 4.8(카카오를 제공하면 Sign in with Apple 도 함께)
-요건은 충족**입니다.
+> ⚠️ **낡은 ⛔ 는 멀쩡한 것을 다시 고치게 만듭니다.** 1.0 라운드에서 이미 해결된 항목이
+> ⛔ 로 남아 있어 실제로 그랬습니다. 그래서 이 문서에는 **상태를 적지 않고**
+> `PROGRESS.md` 를 가리킵니다.
 
 ---
 
@@ -114,7 +92,8 @@
       ✅ `extra.eas.projectId` 는 **이미 채워져 있습니다** (`app.json`, `237c3a41-…`).
       `PROGRESS.md` 의 「`eas init` 으로 채우기」는 이미 해결된 항목입니다.
 - [x] `supabase` CLI — 설치했습니다(2026-09-02, `brew install supabase/tap/supabase`).
-      Edge Function 배포와 시크릿은 끝났고, 남은 용도는 **`supabase db push`(⛔1)** 입니다.
+      릴리스 때 쓰는 곳은 **마이그레이션을 원격에 올리는 `supabase db push`** 입니다.
+      **앱 빌드보다 먼저** 올리세요 — 새 빌드가 아직 없는 함수를 부르면 실기기에서 깨집니다.
 
 ---
 
@@ -128,7 +107,7 @@
 | `ios.usesAppleSignIn` | `true` | 엔타이틀먼트. 없으면 애플 로그인이 빌드에서 죽습니다 |
 | `infoPlist.ITSAppUsesNonExemptEncryption` | `false` | **수출 규정 질문을 건너뜁니다.** 없으면 업로드할 때마다 물어봅니다 |
 | `assets/icon.png` | 1024×1024 | 스토어 아이콘 규격 충족 |
-| `expo-image-picker` 권한 문구 | 한국어 3종 | 문구가 없거나 영어면 5.1.1 반려 사유 |
+| `expo-image-picker` 권한 문구 | 한국어 2종(사진·카메라) + 마이크는 `false` 로 끔 | 문구가 없거나 영어면 5.1.1 반려 사유. 안 쓰는 권한을 요청해도 사유가 됩니다 |
 
 **⚠️ 손봐야 할 것**
 
@@ -182,8 +161,9 @@
       같은 값으로 맞출 수 있어 **값의 출처가 한 곳**이 됩니다.
 - [ ] `eas build -p ios --profile production`
 - [ ] `eas submit -p ios` — App Store Connect 로 업로드.
-      `eas.json` 의 `submit.production` 은 **일부러 비워 뒀습니다.** `ascAppId` 는 앱을
-      등록해야 생기고 `appleId` 는 개인 이메일이라 저장소에 넣지 않습니다. CLI 가 물어봅니다.
+      `eas.json` 의 `submit.production.ios.ascAppId`(`6806991676`)는 공개 스토어 URL 에도
+      나오는 앱 번호라 저장소에 둡니다 — 없으면 비대화형 제출이 멈춥니다.
+      `appleId` 는 개인 이메일이라 넣지 않습니다. 제출은 EAS 에 저장된 API Key 를 씁니다.
 
 ### 빌드 번호는 EAS 가 관리합니다 (`appVersionSource: "remote"`)
 
@@ -194,8 +174,9 @@
 거부되는데, 그걸 아는 시점이 **빌드를 다 돌리고 제출하려는 순간**입니다. `local` +
 `autoIncrement` 조합은 빌드할 때마다 `app.json` 을 고쳐 커밋도 더러워집니다.
 
-사용자에게 보이는 `version`(`1.0.0`)은 **그대로 `app.json` 에 둡니다.** 이건 사람이 의미를
-담아 정하는 값이라 git 에 있는 것이 맞습니다.
+사용자에게 보이는 `version` 은 **그대로 `app.json` 에 둡니다.** 이건 사람이 의미를
+담아 정하는 값이라 git 에 있는 것이 맞습니다. **업데이트마다 손으로 올려야 하는 것은
+이 한 줄뿐입니다.**
 
 > `eas.json` 은 주석을 달 수 없어 이 결정의 근거를 여기에 적어 둡니다.
 > **remote ↔ local 을 바꾸려면 이 문단부터 고치세요.**
@@ -237,12 +218,12 @@ eas env:exec production "node -e 'console.log(process.env.EXPO_PUBLIC_SUPABASE_U
       「사용자 생성 콘텐츠가 있다」에 **예**, 그리고 **신고·차단 수단이 있다**고 답합니다
       (0장 「지침 1.2 대응」 표가 근거입니다).
 - [ ] **스크린샷** — 6.9" iPhone(1320×2868) 이 필수. iPad 는 2장 「`supportsTablet`」 결정에 따름.
-- [ ] **Support URL 이 필수인데 아직 없습니다.** 약관·처리방침처럼 Notion 페이지를 하나 더
-      만들어 문의 이메일(`greenbi0852@gmail.com`)을 안내하는 것이 가장 빠릅니다.
+- [ ] **Support URL** — ✅ 1.0 을 내면서 등록했습니다. 업데이트 때는 **주소가 아직 열리는지만**
+      확인하세요.
       ⚠️ **반드시 `…notion.site/…` 공개 주소**여야 합니다 — 편집용 `app.notion.com/p/…` 은
       워크스페이스 멤버만 열려서 심사자가 못 봅니다 (`docs/legal/README.md` 의 경고와 같은 함정).
-      **그 페이지에 신고·차단 안내도 함께 적으세요** — 지침 1.2 의 요건 5(개발자 연락처
-      게시)를 이 한 페이지로 겸할 수 있습니다.
+      이 페이지가 지침 1.2 의 요건 5(개발자 연락처 게시)를 겸하므로,
+      **신고·차단 안내가 그대로 적혀 있는지**도 같이 보세요.
 - [ ] **Privacy Policy URL** — ✅ 이미 있습니다. `src/lib/legal.ts` 의 `PRIVACY_URL` 과
       **같은 주소**를 넣으세요.
 - [ ] **심사 노트 + 데모 계정 2개** — 이 앱은 RLS 가 전부 `to authenticated` 라 **로그인 없이는
@@ -317,28 +298,37 @@ eas env:exec production "node -e 'console.log(process.env.EXPO_PUBLIC_SUPABASE_U
 | **Beta App Review** | **없음** | **있음** — 그 버전의 **첫 빌드만**, 보통 24시간 내 |
 | 언제 쓸 수 있나 | 빌드 처리 끝나는 대로 (5~30분) | 심사를 통과한 뒤 |
 
-**Beta App Review 는 App Store 심사와 다른 큐입니다.** 0장의 2.1 반려가 걸려 있어도
-TestFlight 는 막히지 않습니다. 계정 소유자는 이미 팀원이므로, **본인이 실기기에서
-확인하는 데에는 기다릴 것이 없습니다.**
+**Beta App Review 는 App Store 심사와 다른 큐입니다.** 심사에 걸린 건이 있어도
+TestFlight 내부 테스팅은 막히지 않습니다. 계정 소유자는 이미 팀원이므로,
+**본인이 실기기에서 확인하는 데에는 기다릴 것이 없습니다.**
 
-### 지금 남은 순서
+### 업데이트 한 번의 순서
 
-DB 는 반영됐고(0장 「해결된 것」) 빌드만 남은 상태에서 출발합니다.
+**이 목록은 버전마다 그대로 반복합니다.** 이번 라운드에서 무엇이 남았는지는
+`PROGRESS.md` 를 보세요 — 여기에 적으면 다음 버전에서 거짓말이 됩니다.
 
-- [ ] eas-cli 갱신(18.4.0 → 23.x) 후 `eas login`.
-- [ ] **`EXPO_PUBLIC_*` 세 개가 EAS 환경변수에 있는지 확인** — 3장의 경고를 다시 보세요.
+- [ ] **`app.json` 의 `version` 을 올립니다.** 손으로 올릴 것은 이것 하나입니다
+      (`buildNumber` 는 `autoIncrement` 가 합니다 → 3장).
+- [ ] 마이그레이션을 고쳤으면 **`supabase db push` 를 먼저** — 앱보다 서버가 앞서야 합니다.
+- [ ] `npm run typecheck`. 테스트 러너가 없으므로 이것이 유일한 자동 검증입니다.
+- [ ] **`eas env:list production` 으로 `EXPO_PUBLIC_*` 을 확인** — 3장의 경고를 다시 보세요.
       빠뜨리면 `SetupNeeded` 화면만 뜨는 앱이 올라가는데 **빌드는 성공합니다.**
-- [ ] `eas build --platform ios --profile production` → `eas submit --platform ios`.
-- [ ] **TestFlight 내부 테스팅으로 실기기 확인.** 시뮬레이터에서 확인 불가능한 것들:
+- [ ] `eas build --platform ios --profile production` → `eas submit --platform ios --latest`.
+      **`eas submit` 은 TestFlight 업로드까지입니다. 심사 제출이 아닙니다.**
+- [ ] **TestFlight 내부 테스팅으로 실기기 확인.** 시뮬레이터에서 볼 수 없는 것들:
       푸시 발송, Apple 로그인, 카카오 로그인·장소 검색(Edge Function 경유),
-      그리고 **신고 · 차단 · 차단 해제 · 로그인 동의 체크박스**(오늘 올라간 것들).
-- [ ] 데모 계정 2개 — 같은 모임, **B 가 후보 하나 등록**(4장 참고).
-- [ ] 1.0 버전에 새 빌드 선택 → App 심사 정보에 Notes · 데모 계정 → **재제출**.
-- [ ] 해결 센터에 답장 (`docs/appstore-review-reply.md` 3장).
-- [ ] 다음 버전에서 올릴 것은 `app.json` 의 **`version` 하나**입니다(사용자에게 보이는 번호).
-      `buildNumber` 는 `autoIncrement` 가 알아서 올립니다.
-- [ ] 또 반려되면 Resolution Center 에 이유가 옵니다. 고치고 **빌드를 다시 올려야** 합니다
-      (메타데이터만 문제면 메타데이터만 고쳐 재제출).
+      신고 · 차단 · 차단 해제 · 로그인 동의 체크박스. **이번 버전에서 바꾼 것**도 여기서.
+- [ ] **수집 항목이 바뀌었으면 App Privacy 를 다시 신고** (5장). 라이브러리를 하나 붙이는
+      것만으로도 바뀝니다.
+- [ ] 데모 계정 2개가 **아직 로그인되는지** 확인 — RLS 가 전부 `to authenticated` 라,
+      죽어 있으면 심사자가 아무것도 못 봅니다 (4장).
+- [ ] App Store Connect 에 **새 버전을 만들고** 빌드 선택 → 「이번 버전의 새로운 기능」 작성
+      → 심사 제출.
+- [ ] **법적 문서의 시행일이 아직 안 지났으면 「이 버전을 수동으로 출시」** 로 제출하고,
+      시행일 이후에 출시 버튼을 누릅니다 (`docs/sentry.md` 9장에서 실제로 쓴 수단입니다).
+- [ ] 반려되면 Resolution Center 에 이유가 옵니다. 앱을 고쳤으면 **빌드를 다시 올려야** 합니다
+      (메타데이터만 문제면 메타데이터만 고쳐 재제출). 답장 전에 새 빌드를 올리라는 0장의 경고를
+      다시 보세요.
 
 > 약관·처리방침을 고칠 때의 규칙은 그대로입니다 — `docs/legal/*.md` 를 먼저 고쳐
 > 커밋하고 **같은 Notion 페이지**를 갱신하세요. 페이지를 새로 만들면 주소 끝의 해시가
