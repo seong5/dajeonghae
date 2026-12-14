@@ -352,4 +352,8 @@ npm run fn:serve          # Edge Function 로컬 실행
 
 ## 라이선스
 
-[MIT](./LICENSE)
+© 2026 신성오. All rights reserved.
+
+이 저장소는 열람용으로 공개되어 있으며 오픈소스가 아닙니다.
+저작권자의 사전 서면 허락 없이 코드 · 디자인 · 문서의 전부 또는 일부를 복제 · 수정 · 배포하거나
+상업적으로 이용할 수 없습니다. 문의: greenbi0852@gmail.com
